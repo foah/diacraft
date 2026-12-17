@@ -752,3 +752,4 @@ mxgraph.gcp2.hexIcon|app_engine	cloud-compute.application-platform	master
 mxgraph.gcp2.search	cloud.search	master
 mxgraph.mscae.alerts	cloud-management.alerts	master
 mxgraph.mscae.solutions	cloud-management.solutions	master
+umlActor	uml-usecase.actor	master

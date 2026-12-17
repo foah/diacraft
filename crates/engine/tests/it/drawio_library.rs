@@ -2270,3 +2270,41 @@ fn no_library_shape_of_the_key_table_gains_data_from_its_master() {
     assert!(with_rows >= 20, "the sweep meets masters with Shape Data: {with_rows}");
     println!("instances whose master holds Shape Data: {with_rows}");
 }
+
+// ------------------------------------------------------------------------------------------------------------------------------------------------: draw.io's built-in shapes with a master (public issue #65)
+
+/// draw.io's own style of the actor (the UML palette's): a stick figure with its label under it.
+const UML_ACTOR: &str = "shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;";
+
+/// The actor opens as an instance of the use-case Actor, with its label, place and size, and is saved back under its name with its label under it.
+#[test]
+fn a_uml_actor_opens_as_the_actor_and_is_saved_back_by_its_name() {
+    let (s, _dir, result) = opened("actor.drawio", &file_of(&lab("a", UML_ACTOR, "Customer", 100.0, 100.0, 30.0, 60.0)));
+    let doc = s.document().unwrap();
+    let all = named(doc);
+    assert_eq!(all.len(), 1);
+    let shape = &all[0];
+    assert!(is_instance_of(doc, shape, "uml-usecase.actor") && !has_own_outline(shape), "an instance of the Actor");
+    assert_eq!(user(shape, "drawio_shape").as_deref(), Some("umlActor"));
+    for mark in MARKS {
+        assert_eq!(user(shape, mark), None, "{mark}");
+    }
+    assert_eq!(text(shape), "Customer");
+    assert!((number(shape, "Width") - 0.3).abs() < 1e-9 && (number(shape, "Height") - 0.6).abs() < 1e-9, "30 by 60 px");
+    assert_eq!(counted(&result, "drawio_library_shape_drawn"), Some(1));
+    assert_eq!(cases(&result, "drawio_library_shape_drawn"), ["umlActor 1"]);
+    assert_eq!(counted(&result, "drawio_shape_approximated"), None);
+    let xml = saved(doc);
+    let cell = format!("s{}", shape.id);
+    let style = style_of(&xml, &cell);
+    assert_eq!(key_of(&xml, &cell, "shape").as_deref(), Some("umlActor"), "{style}");
+    assert_eq!(key_of(&xml, &cell, "verticalLabelPosition").as_deref(), Some("bottom"), "the label stays under the figure: {style}");
+    assert!(!style.contains("stencil("), "{style}");
+    // Opened again, the same master and label.
+    let back = reopen(&xml);
+    let again = named(&back);
+    assert_eq!(again.len(), 1);
+    assert!(is_instance_of(&back, &again[0], "uml-usecase.actor"), "an instance of the Actor again");
+    assert_eq!(text(&again[0]), "Customer");
+    assert_eq!(check_session(&s), Ok(()));
+}

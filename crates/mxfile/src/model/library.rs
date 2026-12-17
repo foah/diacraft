@@ -1,5 +1,6 @@
 //! The key table of draw.io's library shapes (S-R50): which names of draw.io's stencil
-//! libraries stand for one of DiaCraft's own masters, or for one of the outlines of M-GEO.
+//! libraries stand for one of DiaCraft's own masters, or for one of the outlines of M-GEO. A few shapes draw.io draws itself, whose names
+//! hold no library (`umlActor`), have rows too, read the same way.
 //!
 //! **One data file** (`library_keys.tsv`, read with `include_str!` and parsed once): a header line `key<TAB>master<TAB>kind<TAB>condition`, then a row for each key. The **key** is a `shape` value as
 //! draw.io writes it, or, for a shape that names its icon by another key (`resIcon`, `prIcon`, `grIcon`), the shape and the icon joined by `|`. The **master** is the id of a built-in
@@ -927,5 +928,15 @@ mod tests {
         for none in ["mxgraph.aws4", "mxgraph.", "mxgraph..x", "mxgraph.a.", "ellipse", "", "Mxgraph.a.b", "stencil(abc)"] {
             assert_eq!(library_of(none), None, "{none:?}");
         }
+    }
+
+    /// Public issue #65: a shape draw.io draws itself, with no library in its name, has a row of its own when DiaCraft has a master for it, chosen as a library shape's is.
+    #[test]
+    fn a_built_in_shape_of_draw_io_has_a_row_of_its_own() {
+        let turned = |way: &'static str| move |key: &str| (key == "direction").then_some(way);
+        assert_eq!(choose("umlActor", None, |_| None).map(|r| (r.target, r.kind)), Some(("uml-usecase.actor", Kind::Master)));
+        assert_eq!(choose("umlActor", None, turned("south")), None, "a turned actor stays a box");
+        assert_eq!(find("UmlActor", None), None, "case as written");
+        assert_eq!(library_of("umlActor"), None, "no library");
     }
 }
