@@ -10,7 +10,8 @@
 //! A path is closed by ending on its first point: no row closes a path. Rows are numbered from 1 and the sections from 0, as VSDX files number them. A cubic curve (the `cloud`) is a
 //! `RelCubBezTo` row, whose points are plain shares of the box, so that a resize stretches it as it does the formulas.
 //!
-//! The `cloud`, the `singleArrow` and the `doubleArrow` are adapted from draw.io (Apache License 2.0), as [`CLOUD_CURVES`], [`single_arrow`] and [`double_arrow`] say.
+//! The `cloud`, the `singleArrow`, the `doubleArrow` and the `curlyBracket` are adapted from draw.io (Apache License 2.0), as [`CLOUD_CURVES`], [`single_arrow`],
+//! [`double_arrow`] and [`curly_bracket`] say.
 
 use std::sync::Arc;
 
@@ -46,6 +47,8 @@ pub(super) enum Family {
     SingleArrow,
     /// `doubleArrow`: a shaft and a head at each end, [`double_arrow`].
     DoubleArrow,
+    /// `curlyBracket`: an open line with its point at the middle of its left side, never filled, [`curly_bracket`].
+    CurlyBracket,
     Line,
     PartialRect,
     Waypoint,
@@ -79,6 +82,7 @@ impl Family {
             Some("cloud") => Family::Cloud,
             Some("singleArrow") => Family::SingleArrow,
             Some("doubleArrow") => Family::DoubleArrow,
+            Some("curlyBracket") => Family::CurlyBracket,
             Some("line") => Family::Line,
             Some("partialRectangle") => Family::PartialRect,
             Some("waypoint") => Family::Waypoint,
@@ -103,7 +107,8 @@ impl Family {
             | Family::Card
             | Family::Document
             | Family::SingleArrow
-            | Family::DoubleArrow => Some(Corners::Polygon),
+            | Family::DoubleArrow
+            | Family::CurlyBracket => Some(Corners::Polygon),
             // A stencil draws its own corners; draw.io rounds none of them for `rounded=1`.
             Family::Ellipse | Family::DoubleEllipse | Family::Cylinder | Family::Cloud | Family::Line | Family::Waypoint | Family::Stencil => None,
         }
@@ -449,7 +454,24 @@ fn paths_of(family: Family, cx: &Ctx<'_>) -> Vec<Path> {
         Family::Cloud => vec![cloud()],
         Family::SingleArrow => vec![Path::polygon(&single_arrow(style))],
         Family::DoubleArrow => vec![Path::polygon(&double_arrow(style))],
+        Family::CurlyBracket => vec![curly_bracket(style)],
     }
+}
+
+/// What a `curlyBracket`'s `size` is when the style says nothing: the stem's share of the width from the left.
+const BRACKET_SIZE: f64 = 0.5;
+
+/// The line of a `curlyBracket` opening east, from its top right corner: along the top to the stem at `size` of the width (a share, held to 0 to 1, which `fixedSize`
+/// does not make px), down to the middle, out to the point on the left side and back over itself, down, and along the bottom. It never takes the fill, and the
+/// `Rounding` of a polygon rounds its four bends (the fold at the point has no corner to round).
+///
+/// Adapted from draw.io's `CurlyBracketShape.prototype.redrawPath` (`src/main/webapp/js/grapheditor/Shapes.js`, Apache License 2.0, Copyright (c) 2006-2015, JGraph Holdings
+/// Ltd): the same points, as shares of the box. See `NOTICE` and `docs/provenance.md`.
+fn curly_bracket(style: &Style) -> Path {
+    let stem = style.num(Key::Size).filter(|n| n.is_finite()).unwrap_or(BRACKET_SIZE).clamp(0.0, 1.0);
+    let points = [(1.0, 0.0), (stem, 0.0), (stem, 0.5), (0.0, 0.5), (stem, 0.5), (stem, 1.0), (1.0, 1.0)];
+    let segs = points.iter().enumerate().map(|(i, p)| if i == 0 { Seg::Move(p.0, p.1) } else { Seg::Line(p.0, p.1) }).collect();
+    Path::new(false, true, segs)
 }
 
 /// A share that a shape's own parameter `name` gives: the style's number, or `default` when it names none or no number, held to 0 to 1 as draw.io holds it.

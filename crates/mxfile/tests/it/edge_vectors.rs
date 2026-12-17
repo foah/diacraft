@@ -307,10 +307,10 @@ fn m_edge_r2_a_floating_end_on_a_cloud_lies_on_the_perimeter_its_style_names() {
     at("shape=cloud", 100.0, 50.0, (450.0, 225.0), (300.0, 225.0), "a cloud with no perimeter ends on its box");
 }
 
-/// draw.io gives its arrows no perimeter of their own: a floating end stops on the box, not on the head or the shaft.
+/// draw.io gives its arrows and its curly bracket no perimeter of their own: a floating end stops on the box, not on the head, the shaft or the bracket's line.
 #[test]
-fn m_edge_r2_a_floating_end_on_an_arrow_lies_on_its_box() {
-    for name in ["singleArrow", "doubleArrow"] {
+fn m_edge_r2_a_floating_end_on_an_arrow_or_a_curly_bracket_lies_on_its_box() {
+    for name in ["singleArrow", "doubleArrow", "curlyBracket"] {
         near(floating_begin(&format!("shape={name}"), 100.0, 60.0, (250.0, 0.0)), (250.0, 200.0), &format!("{name}, north: the top of the box"));
         near(floating_begin(&format!("shape={name}"), 100.0, 60.0, (500.0, 230.0)), (300.0, 230.0), &format!("{name}, east: the right side"));
     }
