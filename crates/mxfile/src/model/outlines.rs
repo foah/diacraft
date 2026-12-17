@@ -10,7 +10,7 @@
 //! A path is closed by ending on its first point: no row closes a path. Rows are numbered from 1 and the sections from 0, as VSDX files number them. A cubic curve (the `cloud`) is a
 //! `RelCubBezTo` row, whose points are plain shares of the box, so that a resize stretches it as it does the formulas.
 //!
-//! The `cloud` is adapted from draw.io (Apache License 2.0), as [`CLOUD_CURVES`] says.
+//! The `cloud`, the `singleArrow` and the `doubleArrow` are adapted from draw.io (Apache License 2.0), as [`CLOUD_CURVES`], [`single_arrow`] and [`double_arrow`] say.
 
 use std::sync::Arc;
 
@@ -18,6 +18,7 @@ use diacraft_doc::{Cell, Section};
 
 use super::kit::{self, Forms, plain, put, row};
 use crate::error::DrawioError;
+use crate::style::keys::parse_decimal;
 use crate::style::{Corners, Direction, Key, Radius, Style};
 
 /// What a shape's name says it is (the table): the outline it gets.
@@ -41,6 +42,10 @@ pub(super) enum Family {
     Document,
     /// `cloud`: six cubic curves, [`cloud`].
     Cloud,
+    /// `singleArrow`: a shaft and one head, [`single_arrow`].
+    SingleArrow,
+    /// `doubleArrow`: a shaft and a head at each end, [`double_arrow`].
+    DoubleArrow,
     Line,
     PartialRect,
     Waypoint,
@@ -72,6 +77,8 @@ impl Family {
             Some("cylinder3" | "cylinder2" | "cylinder" | "datastore") => Family::Cylinder,
             Some("document") => Family::Document,
             Some("cloud") => Family::Cloud,
+            Some("singleArrow") => Family::SingleArrow,
+            Some("doubleArrow") => Family::DoubleArrow,
             Some("line") => Family::Line,
             Some("partialRectangle") => Family::PartialRect,
             Some("waypoint") => Family::Waypoint,
@@ -94,7 +101,9 @@ impl Family {
             | Family::Step
             | Family::Note
             | Family::Card
-            | Family::Document => Some(Corners::Polygon),
+            | Family::Document
+            | Family::SingleArrow
+            | Family::DoubleArrow => Some(Corners::Polygon),
             // A stencil draws its own corners; draw.io rounds none of them for `rounded=1`.
             Family::Ellipse | Family::DoubleEllipse | Family::Cylinder | Family::Cloud | Family::Line | Family::Waypoint | Family::Stencil => None,
         }
@@ -438,7 +447,47 @@ fn paths_of(family: Family, cx: &Ctx<'_>) -> Vec<Path> {
         Family::Waypoint => vec![Path::new(true, true, vec![Seg::Ellipse(Disc::Dot { radius: 3.0 })])],
         Family::Swimlane => swimlane(cx, (w, h)),
         Family::Cloud => vec![cloud()],
+        Family::SingleArrow => vec![Path::polygon(&single_arrow(style))],
+        Family::DoubleArrow => vec![Path::polygon(&double_arrow(style))],
     }
+}
+
+/// A share that a shape's own parameter `name` gives: the style's number, or `default` when it names none or no number, held to 0 to 1 as draw.io holds it.
+fn own_share(style: &Style, name: &str, default: f64) -> f64 {
+    style.own_value(name).and_then(parse_decimal).filter(|n| n.is_finite()).unwrap_or(default).clamp(0.0, 1.0)
+}
+
+/// What the arrows' `arrowWidth` is when the style says nothing: the shaft's share of the height.
+const ARROW_WIDTH: f64 = 0.3;
+
+/// What the arrows' `arrowSize` is when the style says nothing: a head's share of the width.
+const ARROW_SIZE: f64 = 0.2;
+
+/// The top and the bottom of an arrow's shaft, centred, and the length of a head, as shares of the box: `arrowWidth` of the height and `arrowSize` of the width.
+fn arrow_measures(style: &Style) -> (f64, f64, f64) {
+    let width = own_share(style, "arrowWidth", ARROW_WIDTH);
+    let top = (1.0 - width) / 2.0;
+    (top, top + width, own_share(style, "arrowSize", ARROW_SIZE))
+}
+
+/// The corners of a `singleArrow` pointing east, from the shaft's top-left corner.
+///
+/// Adapted from draw.io's `SingleArrowShape.prototype.redrawPath` (`src/main/webapp/js/grapheditor/Shapes.js`, Apache License 2.0, Copyright (c) 2006-2015, JGraph Holdings
+/// Ltd): the same corners, as shares of the box. See `NOTICE` and `docs/provenance.md`.
+fn single_arrow(style: &Style) -> [(f64, f64); 7] {
+    let (top, bottom, head) = arrow_measures(style);
+    let neck = 1.0 - head;
+    [(0.0, top), (neck, top), (neck, 0.0), (1.0, 0.5), (neck, 1.0), (neck, bottom), (0.0, bottom)]
+}
+
+/// The corners of a `doubleArrow` lying east and west, from its west point.
+///
+/// Adapted from draw.io's `DoubleArrowShape.prototype.redrawPath` (`src/main/webapp/js/grapheditor/Shapes.js`, Apache License 2.0, Copyright (c) 2006-2015, JGraph Holdings
+/// Ltd): the same corners, as shares of the box. See `NOTICE` and `docs/provenance.md`.
+fn double_arrow(style: &Style) -> [(f64, f64); 10] {
+    let (top, bottom, head) = arrow_measures(style);
+    let neck = 1.0 - head;
+    [(0.0, 0.5), (head, 0.0), (head, top), (neck, top), (neck, 0.0), (1.0, 0.5), (neck, 1.0), (neck, bottom), (head, bottom), (head, 1.0)]
 }
 
 /// The curves of a `cloud`, each its control point from the pen, its control point into its end and its end, from the start [`CLOUD_START`] back to it.
