@@ -2,7 +2,7 @@
 //! carried to the page through.
 //!
 //! **The outline is the shape's own** (the table): a box for the box-shaped and the stand-ins, an ellipse for the ellipses (and a 6 px disc for a waypoint), and for the polygons
-//! and the cylinders and the document the first path the outline module builds for it, its arcs flattened to sixteen steps each. It is measured in the shape's own box, in px from its
+//! and the cylinders and the document the first path the outline module builds for it, its arcs and curves flattened to sixteen steps each (a cloud by the perimeter its style names). It is measured in the shape's own box, in px from its
 //! top-left corner with y down, as the outline is built, and carried to the page by [`Xf`]: mirrored within the box (a flip of the shape's own, the outline of a group being mirrored when it is
 //! built) and then turned about the box's centre, as draw.io draws it (S-R20). A crossing is worked out in the box and carried out, so a turned or mirrored shape needs no special case.
 //!
@@ -11,7 +11,7 @@
 use super::groups::turn;
 use super::outlines::{Ctx, Family, Seg, paths};
 use crate::geom::{Pt, clamp_px};
-use crate::style::Style;
+use crate::style::{Key, Style};
 
 /// The steps an arc of an outline is flattened to.
 const ARC_STEPS: u32 = 16;
@@ -102,15 +102,33 @@ pub(super) fn outline(family: Family, style: &Style, w: f64, h: f64, flip: (bool
         | Family::Note
         | Family::Card
         | Family::Cylinder
-        | Family::Document => {
-            let ctx = Ctx { style, w, h, direction: style.direction(), body_filled: false };
-            let first = paths(family, &ctx, flip).into_iter().next();
-            first.map_or(Outline::Rect, |path| polygon(&path.segs, w, h))
-        }
+        | Family::Document => first_path(family, style, w, h, flip),
+        // A cloud's perimeter is the one its style names, as in draw.io: the outline it paints for `cloudPerimeter`, an ellipse for the `ellipse` older files begin their style
+        // with, and the box for any other.
+        Family::Cloud => match style.text(Key::Perimeter) {
+            Some("cloudPerimeter") => first_path(family, style, w, h, flip),
+            Some("ellipsePerimeter") => Outline::Ellipse { rx: w * 0.5, ry: h * 0.5 },
+            _ => Outline::Rect,
+        },
     }
 }
 
-/// The corners of a path of the outline module, in px: its lines as they are and each arc flattened to [`ARC_STEPS`] points of the half ellipse that joins its two ends through `via`.
+/// The first path the outline module builds for a shape of `family`, as a polygon.
+fn first_path(family: Family, style: &Style, w: f64, h: f64, flip: (bool, bool)) -> Outline {
+    let ctx = Ctx { style, w, h, direction: style.direction(), body_filled: false };
+    let first = paths(family, &ctx, flip).into_iter().next();
+    first.map_or(Outline::Rect, |path| polygon(&path.segs, w, h))
+}
+
+/// The point of a cubic curve at `t`, from `p0` pulled by `c1` and `c2` to `p3`.
+fn cubic_at(p0: (f64, f64), c1: (f64, f64), c2: (f64, f64), p3: (f64, f64), t: f64) -> (f64, f64) {
+    let s = 1.0 - t;
+    let (a, b, c, d) = (s * s * s, 3.0 * s * s * t, 3.0 * s * t * t, t * t * t);
+    (a * p0.0 + b * c1.0 + c * c2.0 + d * p3.0, a * p0.1 + b * c1.1 + c * c2.1 + d * p3.1)
+}
+
+/// The corners of a path of the outline module, in px: its lines as they are, each arc flattened to [`ARC_STEPS`] points of the half ellipse that joins its two ends through `via`,
+/// and each cubic curve to [`ARC_STEPS`] of its points.
 fn polygon(segs: &[Seg], w: f64, h: f64) -> Outline {
     let mut points: Vec<Pt> = Vec::with_capacity(segs.len().saturating_add(2 * ARC_STEPS as usize));
     let mut pen = (0.0f64, 0.0f64);
@@ -129,6 +147,13 @@ fn polygon(segs: &[Seg], w: f64, h: f64) -> Outline {
                     let t = std::f64::consts::PI * f64::from(i) / f64::from(ARC_STEPS);
                     let (sin, cos) = t.sin_cos();
                     points.push(Pt { x: (c.0 + a.0 * cos + b.0 * sin) * w, y: (c.1 + a.1 * cos + b.1 * sin) * h });
+                }
+                pen = to;
+            }
+            Seg::Cubic { c1, c2, to } => {
+                for i in 1..=ARC_STEPS {
+                    let p = cubic_at(pen, c1, c2, to, f64::from(i) / f64::from(ARC_STEPS));
+                    points.push(Pt { x: p.0 * w, y: p.1 * h });
                 }
                 pen = to;
             }

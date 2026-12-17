@@ -1237,7 +1237,7 @@ mod tests {
 
     #[test]
     fn a_file_with_no_mark_is_left_alone() {
-        let mut made = read(page(&vertex("a", "shape=cloud;", 0.0, 0.0)).as_bytes(), &Limits::default()).expect("reads");
+        let mut made = read(page(&vertex("a", "shape=tape;", 0.0, 0.0)).as_bytes(), &Limits::default()).expect("reads");
         let before = made.doc.clone();
         swap_library_shapes(&mut made.doc, &mut made.report, u64::MAX);
         assert_eq!(made.doc, before);

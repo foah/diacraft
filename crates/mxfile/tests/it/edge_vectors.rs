@@ -292,6 +292,21 @@ fn m_edge_r2_a_floating_end_lies_on_the_outline_of_each_shape_of_the_table() {
     at("shape=mxgraph.aws4.x", 100.0, 50.0, (450.0, 225.0), (300.0, 225.0), "a stand-in is its box");
 }
 
+/// A cloud's perimeter is the one its style names, as in draw.io: `cloudPerimeter` (the cloud of draw.io's palette) the outline it paints, the `ellipse` that older files begin their
+/// style with an ellipse, and none the box.
+#[test]
+fn m_edge_r2_a_floating_end_on_a_cloud_lies_on_the_perimeter_its_style_names() {
+    let at = |style: &str, w: f64, h: f64, to: (f64, f64), want: (f64, f64), what: &str| near(floating_begin(style, w, h, to), want, what);
+    // Straight east, the outline's right bump meets the middle line at 0.875 of the width, where its fourth curve ends.
+    at("ellipse;shape=cloud;perimeter=cloudPerimeter", 100.0, 100.0, (450.0, 250.0), (287.5, 250.0), "the painted outline, east");
+    // Straight north, it crosses the sixth curve at 0.1075 of the height (the curve's own point, at t = 0.2963), its flattening within half a px.
+    let north = floating_begin("shape=cloud;perimeter=cloudPerimeter", 100.0, 100.0, (250.0, 0.0));
+    assert!((north.0 - 250.0).abs() < 1e-6 && (north.1 - 210.75).abs() < 0.5, "the painted outline, north: {north:?}");
+    let half = 50.0 * std::f64::consts::FRAC_1_SQRT_2;
+    at("ellipse;shape=cloud", 100.0, 100.0, (350.0, 350.0), (250.0 + half, 250.0 + half), "an older cloud ends on its ellipse");
+    at("shape=cloud", 100.0, 50.0, (450.0, 225.0), (300.0, 225.0), "a cloud with no perimeter ends on its box");
+}
+
 /// The distance from `p` to the segment `a` to `b`.
 fn distance_to_segment(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);

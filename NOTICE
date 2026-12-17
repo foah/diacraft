@@ -181,6 +181,12 @@ with its strokes and dashes drawn as their outlines and the light grey #eeeeee d
 generated stencil nor its pictures, nor the Kubernetes logo. Kubernetes is a registered trademark of The Linux Foundation; DiaCraft is not affiliated
 with or endorsed by The Linux Foundation.
 
+draw.io's cloud outline. The outline of the `cloud` shape that the draw.io reader draws (crates/mxfile/src/model/outlines.rs, `CLOUD_CURVES`, and the
+numbers its test holds, crates/mxfile/tests/it/mapping_vectors.rs) is adapted from draw.io (https://github.com/jgraph/drawio, file
+src/main/webapp/mxgraph/src/shape/mxCloud.js, commit 2b09b3e228467cb4b74c2318ad364d5542ec76fb), Copyright (c) 2006-2015, JGraph Holdings Ltd,
+Copyright (c) 2006-2015, draw.io AG, under the Apache License, Version 2.0, whose text is in LICENSE-APACHE. DiaCraft keeps the points of its path and
+writes them as shares of the shape's box; the files that hold them say so. draw.io's repository has no NOTICE file.
+
 English spelling data. The programs that check spelling read English through craft-proof (storytold/craft-libs, taken from its fork intergrado/craft-libs,
 MIT OR Apache-2.0). A release builds in the SCOWL Hunspell dictionaries of American, British, Canadian and Australian English (https://wordlist.aspell.net, Copyright
 2000-2026 by Kevin Atkinson, with the Ispell BSD licence of the affix files and Benjamin Titze's notice for the Australian data), unchanged, from the language data of

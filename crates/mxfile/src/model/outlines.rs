@@ -7,7 +7,10 @@
 //! is a quarter (`south` and `north` fill the box again, the text stays upright); a group's `flipH` and `flipV` mirror them. The `size` of a shape is a share of
 //! the side it runs along, or px with `fixedSize=1`, held to what keeps the outline inside its box.
 //!
-//! A path is closed by ending on its first point: no row closes a path. Rows are numbered from 1 and the sections from 0, as VSDX files number them.
+//! A path is closed by ending on its first point: no row closes a path. Rows are numbered from 1 and the sections from 0, as VSDX files number them. A cubic curve (the `cloud`) is a
+//! `RelCubBezTo` row, whose points are plain shares of the box, so that a resize stretches it as it does the formulas.
+//!
+//! The `cloud` is adapted from draw.io (Apache License 2.0), as [`CLOUD_CURVES`] says.
 
 use std::sync::Arc;
 
@@ -36,6 +39,8 @@ pub(super) enum Family {
     /// `cylinder3`, `cylinder2`, `cylinder` and `datastore`.
     Cylinder,
     Document,
+    /// `cloud`: six cubic curves, [`cloud`].
+    Cloud,
     Line,
     PartialRect,
     Waypoint,
@@ -66,6 +71,7 @@ impl Family {
             Some("card") => Family::Card,
             Some("cylinder3" | "cylinder2" | "cylinder" | "datastore") => Family::Cylinder,
             Some("document") => Family::Document,
+            Some("cloud") => Family::Cloud,
             Some("line") => Family::Line,
             Some("partialRectangle") => Family::PartialRect,
             Some("waypoint") => Family::Waypoint,
@@ -90,7 +96,7 @@ impl Family {
             | Family::Card
             | Family::Document => Some(Corners::Polygon),
             // A stencil draws its own corners; draw.io rounds none of them for `rounded=1`.
-            Family::Ellipse | Family::DoubleEllipse | Family::Cylinder | Family::Line | Family::Waypoint | Family::Stencil => None,
+            Family::Ellipse | Family::DoubleEllipse | Family::Cylinder | Family::Cloud | Family::Line | Family::Waypoint | Family::Stencil => None,
         }
     }
 }
@@ -123,6 +129,12 @@ pub(super) enum Seg {
         ry: f64,
     },
     Ellipse(Disc),
+    /// A cubic curve from the pen to `to`, pulled by the control points `c1` (from the pen) and `c2` (into `to`): a `RelCubBezTo`.
+    Cubic {
+        c1: (f64, f64),
+        c2: (f64, f64),
+        to: (f64, f64),
+    },
 }
 
 /// `MIN(Width*w, Height*h)`, the scale of a stencil that keeps its ratio and of the corners of a stencil's `roundrect`.
@@ -425,7 +437,32 @@ fn paths_of(family: Family, cx: &Ctx<'_>) -> Vec<Path> {
         }
         Family::Waypoint => vec![Path::new(true, true, vec![Seg::Ellipse(Disc::Dot { radius: 3.0 })])],
         Family::Swimlane => swimlane(cx, (w, h)),
+        Family::Cloud => vec![cloud()],
     }
+}
+
+/// The curves of a `cloud`, each its control point from the pen, its control point into its end and its end, from the start [`CLOUD_START`] back to it.
+///
+/// Adapted from draw.io's `mxCloud.redrawPath` (`src/main/webapp/mxgraph/src/shape/mxCloud.js`, Apache License 2.0, Copyright (c) 2006-2015, JGraph Holdings Ltd and
+/// draw.io AG): the same points, written as shares of the box. See `NOTICE` and `docs/provenance.md`.
+const CLOUD_CURVES: [[(f64, f64); 3]; 6] = [
+    [(0.05, 0.25), (0.0, 0.5), (0.16, 0.55)],
+    [(0.0, 0.66), (0.18, 0.9), (0.31, 0.8)],
+    [(0.4, 1.0), (0.7, 1.0), (0.8, 0.8)],
+    [(1.0, 0.8), (1.0, 0.6), (0.875, 0.5)],
+    [(1.0, 0.3), (0.8, 0.1), (0.625, 0.2)],
+    [(0.5, 0.05), (0.3, 0.05), (0.25, 0.25)],
+];
+
+/// Where a `cloud`'s outline begins and ends.
+const CLOUD_START: (f64, f64) = (0.25, 0.25);
+
+/// The outline of a `cloud`: one filled path of six cubic curves, which a resize stretches with the box as draw.io does.
+fn cloud() -> Path {
+    let mut segs = Vec::with_capacity(CLOUD_CURVES.len() + 1);
+    segs.push(Seg::Move(CLOUD_START.0, CLOUD_START.1));
+    segs.extend(CLOUD_CURVES.iter().map(|&[c1, c2, to]| Seg::Cubic { c1, c2, to }));
+    Path::new(true, true, segs)
 }
 
 /// A point of a path turned by `direction` and mirrored by `flip`, in shares of the box: `south` is a quarter turn clockwise on the page, `west` a half and
@@ -459,6 +496,9 @@ pub(super) fn paths(family: Family, cx: &Ctx<'_>, flip: (bool, bool)) -> Vec<Pat
                     Seg::Line(p.0, p.1)
                 }
                 Seg::Arc { to, via, rx, ry } => Seg::Arc { to: orient(to, cx.direction, flip), via: orient(via, cx.direction, flip), rx, ry },
+                Seg::Cubic { c1, c2, to } => {
+                    Seg::Cubic { c1: orient(c1, cx.direction, flip), c2: orient(c2, cx.direction, flip), to: orient(to, cx.direction, flip) }
+                }
                 // A disc and an ellipse are the same turned and mirrored.
                 ellipse @ Seg::Ellipse(_) => ellipse,
             };
@@ -549,6 +589,12 @@ fn seg_row(forms: &mut Forms<'_>, ix: u32, seg: &Seg, b: Box2) -> Result<Arc<dia
             Ok(row(ix, Some("EllipticalArcTo"), vec![("X", x), ("Y", y), ("A", a), ("B", bb), ("C", plain(0.0)), ("D", d)]))
         }
         Seg::Ellipse(disc) => ellipse_row(forms, ix, disc, b),
+        Seg::Cubic { c1, c2, to } => {
+            // A relative row holds its points as shares of the box, y up: plain numbers, which a resize leaves as they are.
+            let up = |(x, y): (f64, f64)| (plain(kit::round9(x)), plain(kit::round9(1.0 - y)));
+            let ((x, y), (a, bb), (c, d)) = (up(to), up(c1), up(c2));
+            Ok(row(ix, Some("RelCubBezTo"), vec![("X", x), ("Y", y), ("A", a), ("B", bb), ("C", c), ("D", d)]))
+        }
     }
 }
 
