@@ -176,6 +176,10 @@ keys! {
     Size = "size" => Ty::Num(None),
     /// `margin`: the inset of a `doubleEllipse`'s inner ellipse. No built-in value here: the outline gives it.
     Margin = "margin" => Ty::Num(None),
+    /// `arrowWidth`: the shaft of a `singleArrow` or a `doubleArrow`, a share of its height. No built-in value here: the outline gives it.
+    ArrowWidth = "arrowWidth" => Ty::Num(None),
+    /// `arrowSize`: the head of a `singleArrow` or each head of a `doubleArrow`, a share of its width. No built-in value here: the outline gives it.
+    ArrowSize = "arrowSize" => Ty::Num(None),
     /// `startSize`: a connector's start mark (S-R29, 6 px) or a swimlane's header (S-R9, 40 px). No built-in value: it depends on the cell.
     StartSize = "startSize" => Ty::Num(None),
     /// `endSize`: a connector's end mark in px (S-R29, 6 by default).

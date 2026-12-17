@@ -19,7 +19,6 @@ use diacraft_doc::{Cell, Section};
 
 use super::kit::{self, Forms, plain, put, row};
 use crate::error::DrawioError;
-use crate::style::keys::parse_decimal;
 use crate::style::{Corners, Direction, Key, Radius, Style};
 
 /// What a shape's name says it is (the table): the outline it gets.
@@ -468,15 +467,15 @@ const BRACKET_SIZE: f64 = 0.5;
 /// Adapted from draw.io's `CurlyBracketShape.prototype.redrawPath` (`src/main/webapp/js/grapheditor/Shapes.js`, Apache License 2.0, Copyright (c) 2006-2015, JGraph Holdings
 /// Ltd): the same points, as shares of the box. See `NOTICE` and `docs/provenance.md`.
 fn curly_bracket(style: &Style) -> Path {
-    let stem = style.num(Key::Size).filter(|n| n.is_finite()).unwrap_or(BRACKET_SIZE).clamp(0.0, 1.0);
+    let stem = share_of(style, Key::Size, BRACKET_SIZE);
     let points = [(1.0, 0.0), (stem, 0.0), (stem, 0.5), (0.0, 0.5), (stem, 0.5), (stem, 1.0), (1.0, 1.0)];
     let segs = points.iter().enumerate().map(|(i, p)| if i == 0 { Seg::Move(p.0, p.1) } else { Seg::Line(p.0, p.1) }).collect();
     Path::new(false, true, segs)
 }
 
-/// A share that a shape's own parameter `name` gives: the style's number, or `default` when it names none or no number, held to 0 to 1 as draw.io holds it.
-fn own_share(style: &Style, name: &str, default: f64) -> f64 {
-    style.own_value(name).and_then(parse_decimal).filter(|n| n.is_finite()).unwrap_or(default).clamp(0.0, 1.0)
+/// A share that the key `key` of a shape gives: the style's number, or `default` when it gives none or no finite number, held to 0 to 1 as draw.io holds it.
+fn share_of(style: &Style, key: Key, default: f64) -> f64 {
+    style.num(key).filter(|n| n.is_finite()).unwrap_or(default).clamp(0.0, 1.0)
 }
 
 /// What the arrows' `arrowWidth` is when the style says nothing: the shaft's share of the height.
@@ -487,9 +486,9 @@ const ARROW_SIZE: f64 = 0.2;
 
 /// The top and the bottom of an arrow's shaft, centred, and the length of a head, as shares of the box: `arrowWidth` of the height and `arrowSize` of the width.
 fn arrow_measures(style: &Style) -> (f64, f64, f64) {
-    let width = own_share(style, "arrowWidth", ARROW_WIDTH);
+    let width = share_of(style, Key::ArrowWidth, ARROW_WIDTH);
     let top = (1.0 - width) / 2.0;
-    (top, top + width, own_share(style, "arrowSize", ARROW_SIZE))
+    (top, top + width, share_of(style, Key::ArrowSize, ARROW_SIZE))
 }
 
 /// The corners of a `singleArrow` pointing east, from the shaft's top-left corner.

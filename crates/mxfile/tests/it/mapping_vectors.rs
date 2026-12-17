@@ -836,6 +836,9 @@ pub(crate) mod shapes_model {
             &[(0.0, 0.35), (0.8, 0.35), (0.8, 0.0), (1.0, 0.5), (0.8, 1.0), (0.8, 0.65), (0.0, 0.65), (0.0, 0.35)],
             "the default arrow points east",
         );
+        // The two keys are read: the card does not count them among the settings DiaCraft does not use.
+        let read = read_cells(&vtx("2", "1", "shape=singleArrow;arrowWidth=0.4;arrowSize=0.4;whiteSpace=wrap;html=1;", 0.0, 0.0, 100.0, 60.0));
+        assert_eq!(warning(&read, "drawio_style_keys_ignored"), (0, Vec::new()));
         let (points, _) = arrow("shape=singleArrow;arrowWidth=0.4;arrowSize=0.4", 100.0, 60.0);
         same_points(&points, &[(0.0, 0.3), (0.6, 0.3), (0.6, 0.0), (1.0, 0.5), (0.6, 1.0), (0.6, 0.7), (0.0, 0.7), (0.0, 0.3)], "0.4 and 0.4");
         // Each is held to 0 to 1, as draw.io holds it.
