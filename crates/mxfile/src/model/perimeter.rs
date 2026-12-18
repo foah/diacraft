@@ -2,14 +2,14 @@
 //! carried to the page through.
 //!
 //! **The outline is the shape's own** (the table): a box for the box-shaped, the stand-ins, the arrows, the curly bracket, the module, the folder, the cube and the frame (draw.io gives them no perimeter of their own), an ellipse for the ellipses (and a 6 px disc for a waypoint), and for the polygons
-//! and the cylinders and the document the first path the outline module builds for it, its arcs and curves flattened to sixteen steps each (a cloud by the perimeter its style names). It is measured in the shape's own box, in px from its
+//! and the cylinders and the document the first path the outline module builds for it, its arcs and curves flattened to sixteen steps each (a cloud and a callout by the perimeter its style names). It is measured in the shape's own box, in px from its
 //! top-left corner with y down, as the outline is built, and carried to the page by [`Xf`]: mirrored within the box (a flip of the shape's own, the outline of a group being mirrored when it is
 //! built) and then turned about the box's centre, as draw.io draws it (S-R20). A crossing is worked out in the box and carried out, so a turned or mirrored shape needs no special case.
 //!
 //! The nearest crossing on the ray wins. A deep notch can put the box centre outside the polygon. If the ray misses, use the nearest crossing behind the centre on the same line.
 
 use super::groups::turn;
-use super::outlines::{Ctx, Family, Seg, Spot, paths};
+use super::outlines::{Ctx, Family, Seg, Spot, label_inset, paths};
 use crate::geom::{PX_PER_IN, Pt, clamp_px};
 use crate::style::{Key, Style};
 
@@ -69,6 +69,8 @@ impl Xf {
 pub(super) enum Outline {
     /// The whole box.
     Rect,
+    /// A part of the box, a box itself: its top-left corner and its size. An end aims from its middle, not from the box's.
+    Part { x: f64, y: f64, w: f64, h: f64 },
     /// An ellipse about the box's centre with these half-axes.
     Ellipse { rx: f64, ry: f64 },
     /// A closed polygon: its corners, the last joined to the first.
@@ -79,7 +81,7 @@ impl Outline {
     /// How many pieces the outline has: the steps a crossing walks, charged by the caller.
     pub(super) fn size(&self) -> usize {
         match self {
-            Outline::Rect | Outline::Ellipse { .. } => 4,
+            Outline::Rect | Outline::Part { .. } | Outline::Ellipse { .. } => 4,
             Outline::Poly(points) => points.len(),
         }
     }
@@ -114,6 +116,15 @@ pub(super) fn outline(family: Family, style: &Style, w: f64, h: f64, flip: (bool
             Some("ellipsePerimeter") => Outline::Ellipse { rx: w * 0.5, ry: h * 0.5 },
             _ => Outline::Rect,
         },
+        // A callout's `calloutPerimeter` is its body, where its label is. draw.io takes the line of the tail for some right-angle ends, which the body has here too.
+        Family::Callout if style.text(Key::Perimeter) == Some("calloutPerimeter") => {
+            let ctx = Ctx { style, w, h, direction: style.direction(), body_filled: false };
+            label_inset(family, &ctx, flip).map_or(Outline::Rect, |inset| {
+                let [left, top, right, bottom] = inset.values(w / PX_PER_IN, h / PX_PER_IN).map(|side| side * PX_PER_IN);
+                Outline::Part { x: left, y: top, w: (w - left - right).max(0.0), h: (h - top - bottom).max(0.0) }
+            })
+        }
+        Family::Callout => Outline::Rect,
     }
 }
 
@@ -176,13 +187,17 @@ fn polygon(segs: &[Seg], w: f64, h: f64) -> Outline {
 /// Where the ray from the centre of a box of `w` by `h` px toward `toward` (a point of the box's own frame) leaves `outline`: the box's own frame again. The centre when the box has
 /// no size or `toward` is the centre.
 pub(super) fn crossing(outline: &Outline, w: f64, h: f64, toward: Pt) -> Pt {
+    if let Outline::Part { x, y, w, h } = *outline {
+        let local = crossing(&Outline::Rect, w, h, Pt { x: toward.x - x, y: toward.y - y });
+        return Pt { x: local.x + x, y: local.y + y };
+    }
     let c = Pt { x: w * 0.5, y: h * 0.5 };
     let (dx, dy) = (toward.x - c.x, toward.y - c.y);
     if !(dx.is_finite() && dy.is_finite()) || (dx.abs() < 1.0e-12 && dy.abs() < 1.0e-12) {
         return c;
     }
     let t = match outline {
-        Outline::Rect => rect_t(w, h, dx, dy),
+        Outline::Rect | Outline::Part { .. } => rect_t(w, h, dx, dy),
         Outline::Ellipse { rx, ry } => ellipse_t(*rx, *ry, dx, dy),
         Outline::Poly(_) if w == 0.0 || h == 0.0 => rect_t(w, h, dx, dy),
         Outline::Poly(points) => match poly_t(points, c, dx, dy) {

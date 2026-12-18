@@ -13,8 +13,8 @@
 //! A measure that draw.io keeps in px when the shape is resized (the jetties of a `module`, the tab of a `folder`) is a length in inches, not a share ([`Spot`], [`lengths`](super::lengths)).
 //! `note`, `card` and the cylinders turn theirs into shares of the box as it was read.
 //!
-//! The `cloud`, the `singleArrow`, the `doubleArrow`, the `curlyBracket`, the `module`, the `folder`, the `cube` and the `umlFrame` are adapted from draw.io (Apache License 2.0), as
-//! [`CLOUD_CURVES`], [`single_arrow`], [`double_arrow`], [`curly_bracket`], [`module`], [`folder`], [`cube`] and [`uml_frame`] say.
+//! The `cloud`, the `singleArrow`, the `doubleArrow`, the `curlyBracket`, the `module`, the `folder`, the `cube`, the `umlFrame` and the `callout` are adapted from draw.io (Apache License 2.0), as
+//! [`CLOUD_CURVES`], [`single_arrow`], [`double_arrow`], [`curly_bracket`], [`module`], [`folder`], [`cube`], [`uml_frame`] and [`callout`] say.
 //!
 //! Where draw.io lays a label out in a part of such a shape, [`label_inset`] says which, as lengths too.
 
@@ -63,6 +63,8 @@ pub(super) enum Family {
     Cube,
     /// `umlFrame`: the line of a box with a filled tab in its top left corner, [`uml_frame`].
     UmlFrame,
+    /// `callout`: a box with a tail on its bottom, inside the shape's own box, [`callout`].
+    Callout,
     Line,
     PartialRect,
     Waypoint,
@@ -101,6 +103,7 @@ impl Family {
             Some("folder") => Family::Folder,
             Some("cube") => Family::Cube,
             Some("umlFrame") => Family::UmlFrame,
+            Some("callout") => Family::Callout,
             Some("line") => Family::Line,
             Some("partialRectangle") => Family::PartialRect,
             Some("waypoint") => Family::Waypoint,
@@ -127,7 +130,8 @@ impl Family {
             | Family::SingleArrow
             | Family::DoubleArrow
             | Family::CurlyBracket => Some(Corners::Polygon),
-            // A stencil draws its own corners; draw.io rounds none of them for `rounded=1`. A folder's are rows of its body, since its tab has none.
+            // A stencil draws its own corners; draw.io rounds none of them for `rounded=1`. A folder's are rows of its body, since its tab has none,
+            // and a callout's are rows too, since the tip of its tail has none.
             Family::Ellipse
             | Family::DoubleEllipse
             | Family::Cylinder
@@ -136,6 +140,7 @@ impl Family {
             | Family::Folder
             | Family::Cube
             | Family::UmlFrame
+            | Family::Callout
             | Family::Line
             | Family::Waypoint
             | Family::Stencil => None,
@@ -529,6 +534,7 @@ fn paths_of(family: Family, cx: &Ctx<'_>) -> Vec<Path> {
         Family::Folder => folder(style, &cx.sides()),
         Family::Cube => cube(style, &cx.sides()),
         Family::UmlFrame => uml_frame(style, &cx.sides(), cx.body_filled),
+        Family::Callout => vec![callout(style, &cx.sides())],
     }
 }
 
@@ -690,6 +696,61 @@ fn uml_frame(style: &Style, (w, h): &(Len, Len), body_filled: bool) -> Vec<Path>
     paths
 }
 
+/// What a `callout`'s `size` and `base` are when the style says nothing, in px: how high its tail is, and how wide at its root.
+const CALLOUT_TAIL: (f64, f64) = (30.0, 20.0);
+
+/// What a `callout`'s `position` and `position2` are when the style says nothing: the shares of the width where the root of its tail begins and where its tip is.
+const CALLOUT_PLACE: f64 = 0.5;
+
+/// What the `arcSize` of a `callout` is when the style says nothing: twice the radius of a corner in px, as a polygon's is.
+const CALLOUT_ARC: f64 = 20.0;
+
+/// The outline of a `callout` in a frame of `w` by `h`: its body, and on the bottom of it the tail, `size` px high, whose root begins at `position` of the width and is `base` px wide,
+/// and whose tip is at `position2` of the width on the bottom of the box. `rounded=1` rounds the four corners of the body, each held to half the sides that meet there, and never the
+/// tip; draw.io softens the two bends at the root too, which are left sharp here.
+///
+/// The rows are the same at every size of the box: only the style says whether a corner is an arc.
+///
+/// Adapted from draw.io's `CalloutShape.prototype.redrawPath` (`src/main/webapp/js/grapheditor/Shapes.js`, Apache License 2.0, Copyright (c) 2006-2015, JGraph Holdings Ltd): the same
+/// points, as lengths in the box. See `NOTICE` and `docs/provenance.md`.
+fn callout(style: &Style, (w, h): &(Len, Len)) -> Path {
+    let zero = &Len::ZERO;
+    let held = |key: Key, default: f64, side: &Len| Len::px(px_of(style, key, default).max(0.0)).min(side);
+    let body = &h.minus(&held(Key::Size, CALLOUT_TAIL.0, h));
+    let from = &w.times(share_of(style, Key::Position, CALLOUT_PLACE));
+    let to = &from.plus(&held(Key::Base, CALLOUT_TAIL.1, w)).min(w);
+    let tip = &w.times(share_of(style, Key::Position2, CALLOUT_PLACE));
+    let radius = style.num(Key::ArcSize).filter(|n| n.is_finite()).map_or(CALLOUT_ARC, |n| clamp_px(n).max(0.0)) / 2.0;
+    if !(style.flag(Key::Rounded) && radius > 0.0) {
+        return Path::new(true, true, through(&[(zero, zero), (w, zero), (w, body), (to, body), (tip, h), (from, body), (zero, body), (zero, zero)]));
+    }
+    let r = &Len::px(radius).min(&w.times(0.5)).min(&body.times(0.5));
+    // The corners beside the tail have half of what is left of the bottom.
+    let (right, left) = (&r.min(&w.minus(to).times(0.5)), &r.min(&from.times(0.5)));
+    // The middle of a corner's arc is this much of its radius in from each side.
+    let off = |r: &Len| r.times(1.0 - std::f64::consts::FRAC_1_SQRT_2);
+    let arc = |via: (&Len, &Len), to: (&Len, &Len)| Seg::CornerAt { via: Spot::new(via.0, via.1), to: Spot::new(to.0, to.1) };
+    let line = |x: &Len, y: &Len| Seg::LineAt(Spot::new(x, y));
+    Path::new(
+        true,
+        true,
+        vec![
+            Seg::MoveAt(Spot::new(zero, r)),
+            arc((&off(r), &off(r)), (r, zero)),
+            line(&w.minus(r), zero),
+            arc((&w.minus(&off(r)), &off(r)), (w, r)),
+            line(w, &body.minus(right)),
+            arc((&w.minus(&off(right)), &body.minus(&off(right))), (&w.minus(right), body)),
+            line(to, body),
+            line(tip, h),
+            line(from, body),
+            line(left, body),
+            arc((&off(left), &body.minus(&off(left))), (zero, &body.minus(left))),
+            line(zero, r),
+        ],
+    )
+}
+
 /// How far in from each side of a shape's box its label is laid out, as lengths.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Inset {
@@ -736,14 +797,15 @@ impl Inset {
 const LABEL_TAB: f64 = 15.0;
 
 /// Where draw.io lays out the label of a shape of `family`, turned and mirrored as [`paths`] turns the outline; `None` for the whole box. With `boundedLbl=1` the label of a `cube` is
-/// on its front, and that of a `folder` in its body, or in its tab with `labelInHeader=1`. That of a `umlFrame` is always in its tab.
+/// on its front, and that of a `folder` in its body, or in its tab with `labelInHeader=1`. That of a `umlFrame` is always in its tab, and that of a `callout`
+/// in its body.
 ///
-/// Adapted from draw.io's `getLabelMargins` of `CubeShape`, `FolderShape` and `UmlFrame` (`src/main/webapp/js/grapheditor/Shapes.js`, Apache License 2.0, Copyright
+/// Adapted from draw.io's `getLabelMargins` of `CubeShape`, `FolderShape`, `UmlFrame` and `CalloutShape` (`src/main/webapp/js/grapheditor/Shapes.js`, Apache License 2.0, Copyright
 /// (c) 2006-2015, JGraph Holdings Ltd): the same margins, as lengths in the box, not rounded to a whole px. A folder or a frame turned a quarter has its label in its turned tab, where draw.io
 /// measures the tab along the other side of the box. See `NOTICE` and `docs/provenance.md`.
 pub(super) fn label_inset(family: Family, cx: &Ctx<'_>, flip: (bool, bool)) -> Option<Inset> {
     let style = cx.style;
-    if family != Family::UmlFrame && !style.flag(Key::BoundedLbl) {
+    if !matches!(family, Family::UmlFrame | Family::Callout) && !style.flag(Key::BoundedLbl) {
         return None;
     }
     let (w, h) = &cx.sides();
@@ -768,6 +830,7 @@ pub(super) fn label_inset(family: Family, cx: &Ctx<'_>, flip: (bool, bool)) -> O
             right: w.minus(&held(Key::Width, FRAME_TAB.0, w)),
             bottom: h.minus(&held(Key::Height, FRAME_TAB.1, h)),
         },
+        Family::Callout => Inset { left: none.clone(), top: none.clone(), right: none, bottom: held(Key::Size, CALLOUT_TAIL.0, h) },
         _ => return None,
     };
     Some(inset.oriented(cx.direction, flip))

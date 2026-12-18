@@ -196,6 +196,12 @@ keys! {
     Width = "width" => Ty::Num(None),
     /// `height`: how high a `umlFrame`'s tab is, in px. No built-in value here: the outline gives it.
     Height = "height" => Ty::Num(None),
+    /// `base`: how wide the tail of a `callout` is at its root, in px. No built-in value here: the outline gives it.
+    Base = "base" => Ty::Num(None),
+    /// `position`: where the root of a `callout`'s tail begins, a share of its width. No built-in value here: the outline gives it.
+    Position = "position" => Ty::Num(None),
+    /// `position2`: where the tip of a `callout`'s tail is, a share of its width. No built-in value here: the outline gives it.
+    Position2 = "position2" => Ty::Num(None),
     /// `startSize`: a connector's start mark (S-R29, 6 px) or a swimlane's header (S-R9, 40 px). No built-in value: it depends on the cell.
     StartSize = "startSize" => Ty::Num(None),
     /// `endSize`: a connector's end mark in px (S-R29, 6 by default).

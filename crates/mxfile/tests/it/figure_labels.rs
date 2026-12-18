@@ -1,7 +1,8 @@
 //! Where the label of an outline draw.io draws itself lands (public issue #65): draw.io lays the label of a cube out on its front, and that of a folder in its body or its tab, when the
-//! style says `boundedLbl=1`, and that of a frame in its tab always. The text block is read back as the box it is on the page, flips and turned text included, and compared with draw.io's own arithmetic in px.
+//! style says `boundedLbl=1`, and that of a frame in its tab and of a
+//! callout in its body always. The text block is read back as the box it is on the page, flips and turned text included, and compared with draw.io's own arithmetic in px.
 //!
-//! The arithmetic is adapted from draw.io's `getLabelMargins` of `CubeShape`, `FolderShape` and `UmlFrame` (`src/main/webapp/js/grapheditor/Shapes.js`, Apache License
+//! The arithmetic is adapted from draw.io's `getLabelMargins` of `CubeShape`, `FolderShape`, `UmlFrame` and `CalloutShape` (`src/main/webapp/js/grapheditor/Shapes.js`, Apache License
 //! 2.0, Copyright (c) 2006-2015, JGraph Holdings Ltd): see `NOTICE` and `docs/provenance.md`.
 
 use std::sync::Arc;
@@ -177,6 +178,19 @@ fn the_label_of_a_uml_frame_is_in_its_tab_whatever_the_style_says_of_bounds() {
         [0.0, 0.0, 296.0, 196.0],
         "draw.io draws a tab of 10 by 15 px and lays the label out in the 4 by 4 of the style",
     );
+}
+
+#[test]
+fn the_label_of_a_callout_is_in_its_body_whatever_the_style_says_of_bounds() {
+    let callout = |style: &str| only(&format!("shape=callout;{WRAP}{style}"), 120.0, 80.0);
+    let shape = callout("");
+    lands(&shape, [0.0, 0.0, 0.0, 30.0], "over draw.io's tail");
+    assert_eq!(formula(&shape, "TxtHeight").as_deref(), Some("MAX(Height-0.3,0)"));
+    lands(&callout("boundedLbl=0;size=12.5;"), [0.0, 0.0, 0.0, 12.5], "a tail of its own height");
+    lands(&callout("flipV=1;"), [0.0, 30.0, 0.0, 0.0], "mirrored, under it");
+    lands(&callout("direction=west;"), [0.0, 30.0, 0.0, 0.0], "turned over");
+    lands(&callout("direction=north;"), [0.0, 0.0, 30.0, 0.0], "turned north");
+    lands(&callout("size=500;"), [0.0, 0.0, 0.0, 80.0], "a tail as high as the box leaves nothing");
 }
 
 #[test]

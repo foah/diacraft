@@ -317,6 +317,23 @@ fn m_edge_r2_a_floating_end_on_an_arrow_a_curly_bracket_a_module_a_folder_a_cube
     }
 }
 
+/// A callout's `calloutPerimeter` is its body, without the tail: a floating end stops on it, aimed from its middle. With no perimeter of its own it is the box, as in draw.io.
+#[test]
+fn m_edge_r2_a_floating_end_on_a_callout_lies_on_its_body_when_its_perimeter_says_so() {
+    // 100 by 80 px at (200, 200), 30 of them the tail's: the body is 50 high, with its middle at (250, 225).
+    let at = |style: &str, to: (f64, f64), want: (f64, f64), what: &str| {
+        near(floating_begin(&format!("shape=callout;{style}"), 100.0, 80.0, to), want, what);
+    };
+    let body = "perimeter=calloutPerimeter";
+    at(body, (250.0, 500.0), (250.0, 250.0), "south: the bottom of the body");
+    at(body, (500.0, 225.0), (300.0, 225.0), "east");
+    at(body, (350.0, 325.0), (275.0, 250.0), "on the diagonal of the body");
+    at("perimeter=calloutPerimeter;size=50", (250.0, 500.0), (250.0, 230.0), "a longer tail");
+    at("perimeter=calloutPerimeter;flipV=1", (250.0, 0.0), (250.0, 230.0), "mirrored, the tail is at the top");
+    at("perimeter=calloutPerimeter;direction=south", (0.0, 240.0), (230.0, 240.0), "turned south, at the left");
+    at("", (250.0, 500.0), (250.0, 280.0), "no perimeter of its own: the box");
+}
+
 /// The distance from `p` to the segment `a` to `b`.
 fn distance_to_segment(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);

@@ -761,3 +761,4 @@ module	module	figure
 folder	folder	figure
 cube	cube	figure
 umlFrame	umlFrame	figure
+callout	callout	figure

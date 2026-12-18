@@ -29,6 +29,10 @@ const NAMES: &[&str] = &[
     "shape=partialRectangle",
     "shape=swimlane",
     "shape=mxgraph.aws4.something",
+    "shape=cube",
+    "shape=umlFrame",
+    "shape=callout",
+    "shape=callout;rounded=1;position=0.95;base=70",
 ];
 
 /// A number of the file a style key takes: a few that matter and a few that do not.
