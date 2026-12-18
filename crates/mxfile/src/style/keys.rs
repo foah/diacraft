@@ -192,6 +192,10 @@ keys! {
     TabWidth = "tabWidth" => Ty::Num(None),
     /// `tabHeight`: how high a `folder`'s tab is, in px. No built-in value here: the outline gives it.
     TabHeight = "tabHeight" => Ty::Num(None),
+    /// `width`: how wide a `umlFrame`'s tab is, in px. No built-in value here: the outline gives it.
+    Width = "width" => Ty::Num(None),
+    /// `height`: how high a `umlFrame`'s tab is, in px. No built-in value here: the outline gives it.
+    Height = "height" => Ty::Num(None),
     /// `startSize`: a connector's start mark (S-R29, 6 px) or a swimlane's header (S-R9, 40 px). No built-in value: it depends on the cell.
     StartSize = "startSize" => Ty::Num(None),
     /// `endSize`: a connector's end mark in px (S-R29, 6 by default).

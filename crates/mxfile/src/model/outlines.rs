@@ -13,8 +13,8 @@
 //! A measure that draw.io keeps in px when the shape is resized (the jetties of a `module`, the tab of a `folder`) is a length in inches, not a share ([`Spot`], [`lengths`](super::lengths)).
 //! `note`, `card` and the cylinders turn theirs into shares of the box as it was read.
 //!
-//! The `cloud`, the `singleArrow`, the `doubleArrow`, the `curlyBracket`, the `module`, the `folder` and the `cube` are adapted from draw.io (Apache License 2.0), as
-//! [`CLOUD_CURVES`], [`single_arrow`], [`double_arrow`], [`curly_bracket`], [`module`], [`folder`] and [`cube`] say.
+//! The `cloud`, the `singleArrow`, the `doubleArrow`, the `curlyBracket`, the `module`, the `folder`, the `cube` and the `umlFrame` are adapted from draw.io (Apache License 2.0), as
+//! [`CLOUD_CURVES`], [`single_arrow`], [`double_arrow`], [`curly_bracket`], [`module`], [`folder`], [`cube`] and [`uml_frame`] say.
 //!
 //! Where draw.io lays a label out in a part of such a shape, [`label_inset`] says which, as lengths too.
 
@@ -61,6 +61,8 @@ pub(super) enum Family {
     Folder,
     /// `cube`: a box seen from its front, its depth to the top left, [`cube`].
     Cube,
+    /// `umlFrame`: the line of a box with a filled tab in its top left corner, [`uml_frame`].
+    UmlFrame,
     Line,
     PartialRect,
     Waypoint,
@@ -98,6 +100,7 @@ impl Family {
             Some("module") => Family::Module,
             Some("folder") => Family::Folder,
             Some("cube") => Family::Cube,
+            Some("umlFrame") => Family::UmlFrame,
             Some("line") => Family::Line,
             Some("partialRectangle") => Family::PartialRect,
             Some("waypoint") => Family::Waypoint,
@@ -132,6 +135,7 @@ impl Family {
             | Family::Module
             | Family::Folder
             | Family::Cube
+            | Family::UmlFrame
             | Family::Line
             | Family::Waypoint
             | Family::Stencil => None,
@@ -344,7 +348,7 @@ pub(super) struct Ctx<'a> {
     pub(super) w: f64,
     pub(super) h: f64,
     pub(super) direction: Direction,
-    /// Whether a swimlane's body takes the fill (its colour is the header's).
+    /// Whether the body of a swimlane or of a frame takes the fill (its colour is the header's or the tab's).
     pub(super) body_filled: bool,
 }
 
@@ -524,6 +528,7 @@ fn paths_of(family: Family, cx: &Ctx<'_>) -> Vec<Path> {
         Family::Module => module(style, &cx.sides()),
         Family::Folder => folder(style, &cx.sides()),
         Family::Cube => cube(style, &cx.sides()),
+        Family::UmlFrame => uml_frame(style, &cx.sides(), cx.body_filled),
     }
 }
 
@@ -657,6 +662,34 @@ fn cube(style: &Style, (w, h): &(Len, Len)) -> Vec<Path> {
     vec![Path::new(true, true, outline), Path::new(false, true, edges)]
 }
 
+/// What the `width` and the `height` of a `umlFrame`'s tab are when the style says nothing, in px.
+const FRAME_TAB: (f64, f64) = (60.0, 30.0);
+
+/// How much of a `umlFrame`'s tab its cut corner takes, across and up, in px: the least the tab is.
+const FRAME_CUT: (f64, f64) = (10.0, 15.0);
+
+/// The paths of a `umlFrame` in a frame of `w` by `h`: its tab, `width` by `height` px with the bottom right corner cut, and the line of the rest of the box, with no fill, so that what
+/// the frame holds shows. `body_filled` adds the body, filled and with no line: draw.io fills it with `swimlaneFillColor`, and a shape here has one fill. It goes round the tab,
+/// since two fills of one shape that lie over each other leave a hole.
+///
+/// Adapted from draw.io's `UmlFrame.prototype.paintBackground` (`src/main/webapp/js/grapheditor/Shapes.js`, Apache License 2.0, Copyright (c) 2006-2015, JGraph Holdings Ltd): the same
+/// points, as lengths in the box. See `NOTICE` and `docs/provenance.md`.
+fn uml_frame(style: &Style, (w, h): &(Len, Len), body_filled: bool) -> Vec<Path> {
+    let zero = &Len::ZERO;
+    let wide = &Len::px(px_of(style, Key::Width, FRAME_TAB.0).max(FRAME_CUT.0)).min(w);
+    let high = &Len::px(px_of(style, Key::Height, FRAME_TAB.1).max(FRAME_CUT.1)).min(h);
+    let (across, up) = (&wide.minus(&Len::px(FRAME_CUT.0)).max(zero), &high.minus(&Len::px(FRAME_CUT.1)).max(zero));
+    let tab = through(&[(zero, zero), (wide, zero), (wide, up), (across, high), (zero, high), (zero, zero)]);
+    let rest = through(&[(wide, zero), (w, zero), (w, h), (zero, h), (zero, high)]);
+    let mut paths = Vec::new();
+    if body_filled {
+        let body = through(&[(wide, zero), (w, zero), (w, h), (zero, h), (zero, high), (across, high), (wide, up), (wide, zero)]);
+        paths.push(Path::new(true, false, body));
+    }
+    paths.extend([Path::new(true, true, tab), Path::new(false, true, rest)]);
+    paths
+}
+
 /// How far in from each side of a shape's box its label is laid out, as lengths.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Inset {
@@ -703,14 +736,14 @@ impl Inset {
 const LABEL_TAB: f64 = 15.0;
 
 /// Where draw.io lays out the label of a shape of `family`, turned and mirrored as [`paths`] turns the outline; `None` for the whole box. With `boundedLbl=1` the label of a `cube` is
-/// on its front, and that of a `folder` in its body, or in its tab with `labelInHeader=1`.
+/// on its front, and that of a `folder` in its body, or in its tab with `labelInHeader=1`. That of a `umlFrame` is always in its tab.
 ///
-/// Adapted from draw.io's `CubeShape.prototype.getLabelMargins` and `FolderShape.prototype.getLabelMargins` (`src/main/webapp/js/grapheditor/Shapes.js`, Apache License 2.0, Copyright
-/// (c) 2006-2015, JGraph Holdings Ltd): the same margins, as lengths in the box, not rounded to a whole px. A folder turned a quarter has its label in its turned tab, where draw.io
+/// Adapted from draw.io's `getLabelMargins` of `CubeShape`, `FolderShape` and `UmlFrame` (`src/main/webapp/js/grapheditor/Shapes.js`, Apache License 2.0, Copyright
+/// (c) 2006-2015, JGraph Holdings Ltd): the same margins, as lengths in the box, not rounded to a whole px. A folder or a frame turned a quarter has its label in its turned tab, where draw.io
 /// measures the tab along the other side of the box. See `NOTICE` and `docs/provenance.md`.
 pub(super) fn label_inset(family: Family, cx: &Ctx<'_>, flip: (bool, bool)) -> Option<Inset> {
     let style = cx.style;
-    if !style.flag(Key::BoundedLbl) {
+    if family != Family::UmlFrame && !style.flag(Key::BoundedLbl) {
         return None;
     }
     let (w, h) = &cx.sides();
@@ -729,6 +762,12 @@ pub(super) fn label_inset(family: Family, cx: &Ctx<'_>, flip: (bool, bool)) -> O
                 Inset { left: none.clone(), top: base, right: none.clone(), bottom: none }
             }
         }
+        Family::UmlFrame => Inset {
+            left: none.clone(),
+            top: none,
+            right: w.minus(&held(Key::Width, FRAME_TAB.0, w)),
+            bottom: h.minus(&held(Key::Height, FRAME_TAB.1, h)),
+        },
         _ => return None,
     };
     Some(inset.oriented(cx.direction, flip))

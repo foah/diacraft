@@ -1,7 +1,7 @@
 //! Where the label of an outline draw.io draws itself lands (public issue #65): draw.io lays the label of a cube out on its front, and that of a folder in its body or its tab, when the
-//! style says `boundedLbl=1`. The text block is read back as the box it is on the page, flips and turned text included, and compared with draw.io's own arithmetic in px.
+//! style says `boundedLbl=1`, and that of a frame in its tab always. The text block is read back as the box it is on the page, flips and turned text included, and compared with draw.io's own arithmetic in px.
 //!
-//! The arithmetic is adapted from draw.io's `CubeShape.prototype.getLabelMargins` and `FolderShape.prototype.getLabelMargins` (`src/main/webapp/js/grapheditor/Shapes.js`, Apache License
+//! The arithmetic is adapted from draw.io's `getLabelMargins` of `CubeShape`, `FolderShape` and `UmlFrame` (`src/main/webapp/js/grapheditor/Shapes.js`, Apache License
 //! 2.0, Copyright (c) 2006-2015, JGraph Holdings Ltd): see `NOTICE` and `docs/provenance.md`.
 
 use std::sync::Arc;
@@ -156,11 +156,36 @@ fn the_label_of_a_folder_is_in_its_body_or_its_tab_as_the_style_says() {
 }
 
 #[test]
+fn the_label_of_a_uml_frame_is_in_its_tab_whatever_the_style_says_of_bounds() {
+    let frame = |style: &str| only(&format!("shape=umlFrame;{WRAP}{style}"), 300.0, 200.0);
+    let shape = frame("");
+    lands(&shape, [0.0, 0.0, 240.0, 170.0], "draw.io's tab");
+    // The tab keeps its size as the frame is resized, and so does the block.
+    for (cell, want) in [
+        ("TxtWidth", "MAX(MIN(0.6,Width),0)"),
+        ("TxtHeight", "MAX(MIN(0.3,Height),0)"),
+        ("TxtPinX", "MIN(0.3,Width*0.5)"),
+        ("TxtPinY", "MAX(Height-0.15,Height*0.5)"),
+    ] {
+        assert_eq!(formula(&shape, cell).as_deref(), Some(want), "{cell}");
+    }
+    lands(&frame("boundedLbl=0;width=110;height=40;"), [0.0, 0.0, 190.0, 160.0], "a tab of its own size");
+    lands(&frame("flipH=1;"), [240.0, 0.0, 0.0, 170.0], "mirrored");
+    lands(&frame("direction=south;"), [270.0, 0.0, 0.0, 140.0], "turned south, in its turned tab");
+    lands(
+        &frame("width=4;height=4;"),
+        [0.0, 0.0, 296.0, 196.0],
+        "draw.io draws a tab of 10 by 15 px and lays the label out in the 4 by 4 of the style",
+    );
+}
+
+#[test]
 fn the_bounds_of_a_label_are_never_less_than_nothing_whatever_the_style_says() {
     for style in [
         "shape=cube;size=500;",
         "shape=cube;size=1e999;",
         "shape=folder;tabHeight=500;",
+        "shape=umlFrame;width=500;height=-3;",
         "shape=folder;labelInHeader=1;tabWidth=500;tabHeight=500;rounded=1;arcSize=9;",
         "shape=folder;labelInHeader=1;tabWidth=-9;tabHeight=-9;rounded=1;arcSize=-9;",
         "shape=folder;labelInHeader=1;tabWidth=NaN;tabHeight=x;tabPosition=left;rounded=1;arcSize=1e300;absoluteArcSize=1;",
@@ -197,5 +222,6 @@ fn the_bounds_of_a_figures_label_are_given_to_the_save_by_its_name_and_values() 
     ] {
         assert_eq!(library::figure_label_inset(name, kept, 1.2, 0.8), None, "{name} {kept:?}");
     }
+    near(library::figure_label_inset("umlFrame", None, 3.0, 2.0), [0.0, 0.0, 2.4, 1.7]);
     assert_eq!(library::figure_label_inset("cube", Some("boundedLbl=1"), f64::NAN, 0.8), None);
 }

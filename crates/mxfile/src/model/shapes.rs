@@ -397,7 +397,7 @@ impl Builder {
     }
 
     /// The paths of the shape: the table's for its name or its stencil's (M-STENCIL), the box for a stand-in, a picture's frame and a stencil that cannot be drawn; none for a group that draws nothing, which has
-    /// no `Geometry` section. A swimlane whose body has a colour of its own loses it, and says so. Beside them, the family whose corners the outline has: a
+    /// no `Geometry` section. A swimlane or a frame whose body has a colour of its own loses it, and says so. Beside them, the family whose corners the outline has: a
     /// stencil that cannot be drawn is the default shape (S-R14), which `rounded=1` rounds as a stand-in's box.
     fn paths(
         &mut self,
@@ -406,8 +406,9 @@ impl Builder {
         family: Family,
         look: fill::Look,
     ) -> Result<(Vec<outlines::Path>, Family), DrawioError> {
-        let body_filled = family == Family::Swimlane && cx.paints.swimlane_fill.is_some() && cx.paints.swimlane_fill == cx.paints.fill;
-        if family == Family::Swimlane && cx.paints.swimlane_fill.is_some() && !body_filled {
+        let with_body = matches!(family, Family::Swimlane | Family::UmlFrame);
+        let body_filled = with_body && cx.paints.swimlane_fill.is_some() && cx.paints.swimlane_fill == cx.paints.fill;
+        if with_body && cx.paints.swimlane_fill.is_some() && !body_filled {
             let label = &self.label;
             reading.note_lazy(super::warn::SWIMLANE_FILL_DROPPED, || crate::report::page_case(label, &cx.cell.id));
         }
