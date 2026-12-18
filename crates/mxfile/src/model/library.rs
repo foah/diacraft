@@ -349,6 +349,12 @@ impl Row {
         self.when == Some(TURNS)
     }
 
+    /// Whether the row is for one of the outlines draw.io draws itself (public issue #65), a `figure` of its own name: the reader draws that outline for the name whatever else the
+    /// cell is.
+    pub(super) fn is_own_outline(&self) -> bool {
+        self.kind == Kind::Figure && self.key == self.target
+    }
+
     /// The condition the row is chosen by: its own, or that the shape is not turned.
     fn condition(&self) -> &'static str {
         self.when.unwrap_or(UNTURNED)

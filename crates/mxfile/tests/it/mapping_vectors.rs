@@ -1416,17 +1416,30 @@ pub(crate) mod shapes_model {
     }
 
     #[test]
-    fn m_keep_an_outline_turned_inside_its_box_or_with_members_keeps_no_name() {
+    fn m_keep_an_outline_draw_io_draws_itself_that_holds_members_keeps_its_name_and_values_too() {
+        for (name, style, kept) in OWN_OUTLINES {
+            let holder = vtx("2", "1", &format!("{style};container=1"), 0.0, 0.0, 120.0, 80.0);
+            let read = read_cells(&format!("{holder}{}", vtx("3", "2", "", 10.0, 40.0, 20.0, 20.0)));
+            let shape = only(&read);
+            assert!(shape.kind == ShapeType::Group && shape.children.iter().count() == 1, "{style}: a group of one");
+            let s = S(&shape);
+            let user = s.user();
+            assert_eq!(user.get("drawio_shape").map(String::as_str), Some(name), "{style}");
+            assert_eq!(user.get("drawio_library_values").map(String::as_str), kept, "{style}");
+            assert_eq!(warning(&read, "drawio_library_shape_drawn"), (1, vec![format!("{name} 1")]), "{style}");
+            let own: Vec<Arc<Section>> = s.geo().into_iter().map(|g| g.section).collect();
+            assert_eq!(diacraft_mxfile::library::figure_sections(name, kept, 1.2, 0.8).unwrap(), own, "{name}");
+        }
+    }
+
+    #[test]
+    fn m_keep_an_outline_turned_inside_its_box_keeps_no_name() {
         for style in ["shape=singleArrow;direction=north", "shape=cloud;direction=south"] {
             let read = read_cells(&vtx("2", "1", style, 0.0, 0.0, 120.0, 80.0));
             let user = S(&only(&read)).user();
             assert_eq!(user.get("drawio_shape"), None, "{style}");
             assert_eq!(warning(&read, "drawio_library_shape_drawn").0, 0, "{style}");
         }
-        let cells =
-            format!("{}{}", vtx("2", "1", "shape=doubleArrow;arrowSize=0.3", 0.0, 0.0, 200.0, 100.0), vtx("3", "2", "", 10.0, 40.0, 20.0, 20.0));
-        let read = read_cells(&cells);
-        assert_eq!(S(&only(&read)).user().get("drawio_shape"), None, "a group");
     }
 
     #[test]

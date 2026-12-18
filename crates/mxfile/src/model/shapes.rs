@@ -188,12 +188,14 @@ fn keep_names(sheet: &mut Sheet, style: &Style) {
 }
 
 /// The row of the key table that the vertex of `style` is drawn by, or `None` (S-R50): its shape, with the icon it names if any, has a row whose condition the
-/// style's values meet (a row with none asks that `direction` not turn the shape inside its box), and the cell holds no member (`group`) and no picture.
+/// style's values meet (a row with none asks that `direction` not turn the shape inside its box), and the cell holds no picture and no member (`group`), unless the row is one of
+/// draw.io's own outlines ([`library::Row::is_own_outline`]): a group has that outline too, so it keeps its name and its values (public issue #65).
 fn library_row(style: &Style, group: bool) -> Option<&'static library::Row> {
-    if group || style.text(Key::Image).is_some() {
+    if style.text(Key::Image).is_some() {
         return None;
     }
-    library::choose(style.text(Key::Shape)?, icon_of(style).map(|(_, icon)| icon), |name| library_value(style, name))
+    let row = library::choose(style.text(Key::Shape)?, icon_of(style).map(|(_, icon)| icon), |name| library_value(style, name))?;
+    (!group || row.is_own_outline()).then_some(row)
 }
 
 /// What the style of a library shape gives the key `name`, of those that choose its master or draw it (`direction`, `dy`, `notch`, `outline`, `symbol`, `bpmnShapeType`).

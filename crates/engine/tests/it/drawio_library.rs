@@ -2388,6 +2388,46 @@ fn an_outline_draw_io_draws_itself_is_saved_by_its_name_and_values_and_opens_the
     }
 }
 
+/// A cell that holds members is a group with the figure's outline (a frame around what it frames; draw.io's palettes mark several as containers): it is saved by its name and values
+/// too, its members in it, and opens the same.
+#[test]
+fn an_outline_draw_io_draws_itself_that_holds_members_is_saved_by_its_name_and_opens_the_same() {
+    let member = "<mxCell id=\"m\" value=\"in\" style=\"rounded=0;\" vertex=\"1\" parent=\"a\"><mxGeometry x=\"30\" y=\"40\" width=\"40\" height=\"20\" as=\"geometry\"/></mxCell>";
+    for (name, style, values) in OWN_OUTLINES {
+        let holder = lab("a", &format!("{style}container=1;"), "Text", 100.0, 100.0, 120.0, 80.0);
+        let first = reopen(&String::from_utf8(file_of(&format!("{holder}{member}"))).unwrap());
+        let (before, xml) = (named(&first), saved(&first));
+        assert_eq!(before.len(), 1, "{name}");
+        let cell = format!("s{}", before[0].id);
+        let written = style_of(&xml, &cell);
+        assert_eq!(key_of(&xml, &cell, "shape").as_deref(), Some(name), "{written}");
+        assert!(!written.contains("stencil("), "{written}");
+        for (key, value) in values {
+            assert_eq!(key_of(&xml, &cell, key).as_deref(), Some(*value), "{written}");
+        }
+        let again = reopen(&xml);
+        let after = named(&again);
+        assert_eq!(after.len(), 1, "{name}");
+        assert_eq!(text(&after[0]), "Text");
+        assert_eq!(own_geometry(&after[0]), own_geometry(&before[0]), "{name}: the same outline");
+        let held = |shape: &Shape| -> Vec<[f64; 4]> {
+            shape.children.iter().map(|m| ["PinX", "PinY", "Width", "Height"].map(|cell| number(m, cell))).collect()
+        };
+        assert_eq!(held(&after[0]).len(), 1, "{name}: with its member");
+        assert_eq!(held(&after[0]), held(&before[0]), "{name}: where it was");
+    }
+}
+
+/// A group's mirror is in its outline, which is then not the one its name draws: the save writes that outline, and the picture is the same.
+#[test]
+fn a_mirrored_outline_that_holds_members_is_written_as_its_own_outline() {
+    let member = "<mxCell id=\"m\" value=\"\" style=\"\" vertex=\"1\" parent=\"a\"><mxGeometry x=\"30\" y=\"40\" width=\"40\" height=\"20\" as=\"geometry\"/></mxCell>";
+    let holder = lab("a", "shape=cube;flipH=1;container=1;", "", 100.0, 100.0, 120.0, 80.0);
+    let doc = reopen(&String::from_utf8(file_of(&format!("{holder}{member}"))).unwrap());
+    let written = style_of(&saved(&doc), &format!("s{}", named(&doc)[0].id));
+    assert!(written.contains("shape=stencil(") && !written.contains("shape=cube"), "{written}");
+}
+
 /// A resize and a new fill are cell writes that leave the outline the figure's: the save still writes the name, with the new size and fill.
 #[test]
 fn an_outline_draw_io_draws_itself_resized_and_filled_keeps_its_name() {
