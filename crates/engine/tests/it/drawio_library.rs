@@ -2317,7 +2317,7 @@ fn a_uml_actor_opens_as_the_actor_and_is_saved_back_by_its_name() {
 type Values = &'static [(&'static str, &'static str)];
 
 /// The outlines draw.io draws itself that the reader draws as their own `Geometry`: the name, a style with values of its own, and the values a save writes back.
-const OWN_OUTLINES: [(&str, &str, Values); 13] = [
+const OWN_OUTLINES: [(&str, &str, Values); 16] = [
     ("cloud", "shape=cloud;whiteSpace=wrap;html=1;", &[]),
     ("cloud", "ellipse;shape=cloud;whiteSpace=wrap;html=1;perimeter=cloudPerimeter;", &[("perimeter", "cloudPerimeter")]),
     ("singleArrow", "shape=singleArrow;arrowWidth=0.4;arrowSize=0.25;whiteSpace=wrap;html=1;", &[("arrowWidth", "0.4"), ("arrowSize", "0.25")]),
@@ -2355,6 +2355,17 @@ const OWN_OUTLINES: [(&str, &str, Values); 13] = [
         &[("size", "20"), ("position", "0.2"), ("position2", "0.9"), ("base", "14.5"), ("perimeter", "calloutPerimeter")],
     ),
     ("callout", "shape=callout;rounded=1;arcSize=12;whiteSpace=wrap;html=1;", &[("rounded", "1"), ("arcSize", "12")]),
+    (
+        "umlLifeline",
+        "shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;html=1;container=1;dropTarget=0;collapsible=0;portConstraint=eastwest;size=30;",
+        &[("size", "30"), ("perimeter", "lifelinePerimeter")],
+    ),
+    (
+        "umlLifeline",
+        "shape=umlLifeline;participant=umlActor;lifelineMirror=1;lifelineDashed=0;lifelineColor=#FF0000;size=24;whiteSpace=wrap;html=1;",
+        &[("participant", "umlActor"), ("lifelineMirror", "1"), ("lifelineDashed", "0"), ("lifelineColor", "#FF0000"), ("size", "24")],
+    ),
+    ("umlLifeline", "shape=umlLifeline;rounded=1;arcSize=30;whiteSpace=wrap;html=1;", &[("rounded", "1"), ("arcSize", "30")]),
 ];
 
 /// The `Geometry` sections of a shape's own sheet, in order.
@@ -2465,7 +2476,7 @@ fn an_outline_draw_io_draws_itself_with_an_edited_row_is_written_as_its_own_outl
             let doc = s.document().unwrap();
             (named(doc)[0].id, doc.first_foreground_page().unwrap().id)
         };
-        // The first row of each is a MoveTo, none of whose points is at 0.1 of the height from the top (the folders' is 14 px down the 80).
+        // The first row of each is a MoveTo, none of whose points is at 0.1 of the height from the top (the folders' is 14 px down the 80, the rounded lifeline's 12).
         run(&mut s, "sheet.set_cell", json!({"id": id, "page": page, "cell": "Geometry1.Y1", "formula": "Height*0.9"}));
         let doc = s.document().unwrap();
         let xml = saved(doc);
@@ -2484,6 +2495,8 @@ fn an_outline_draw_io_draws_itself_with_an_edited_row_is_written_as_its_own_outl
             "pointerEvents=",
             "position=",
             "perimeter=",
+            "participant=",
+            "lifelineMirror=",
         ] {
             assert!(!written.contains(&format!(";{key}")), "no value of the figure: {written}");
         }
@@ -2519,7 +2532,7 @@ fn an_outline_draw_io_draws_itself_made_the_box_is_written_as_the_box() {
     assert!(written.contains("rounded=0"), "the box: {written}");
 }
 
-/// A connector that stops on the painted outline of a cloud, on the ellipse of an older one or on the body of a callout stops there again after a save and a reopen: the save says
+/// A connector that stops on the painted outline of a cloud, on the ellipse of an older one, on the body of a callout or on the stem of a lifeline stops there again after a save and a reopen: the save says
 /// the perimeter beside the name.
 #[test]
 fn a_connector_stops_where_it_did_on_an_outline_draw_io_draws_itself_after_a_save() {
@@ -2527,6 +2540,7 @@ fn a_connector_stops_where_it_did_on_an_outline_draw_io_draws_itself_after_a_sav
         "ellipse;shape=cloud;whiteSpace=wrap;html=1;perimeter=cloudPerimeter;",
         "ellipse;shape=cloud;whiteSpace=wrap;html=1;",
         "shape=callout;whiteSpace=wrap;html=1;perimeter=calloutPerimeter;",
+        "shape=umlLifeline;whiteSpace=wrap;html=1;perimeter=lifelinePerimeter;size=20;",
     ] {
         let cells =
             [lab("a", style, "", 100.0, 100.0, 120.0, 80.0), lab("b", "", "", 300.0, 400.0, 80.0, 40.0), link("e", "html=1;", "a", "b")].concat();
@@ -2578,8 +2592,8 @@ fn a_rounded_outline_draw_io_draws_itself_keeps_its_rounding_by_name() {
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------: the label of an outline that draw.io lays out in a part of it (public issue #65)
 
-/// A cube, a folder, a frame and a callout whose label draw.io lays out on the front, in the body and in the tab, mirrored and with the text on its side too.
-const BOUNDED: [&str; 12] = [
+/// A cube, a folder, a frame, a callout and a lifeline whose label draw.io lays out on the front, in the body, in the tab and in the head, mirrored and with the text on its side too.
+const BOUNDED: [&str; 14] = [
     "shape=cube;boundedLbl=1;whiteSpace=wrap;html=1;",
     "shape=cube;size=12.5;boundedLbl=1;flipH=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;",
     "shape=cube;boundedLbl=1;flipV=1;rotation=30;whiteSpace=wrap;html=1;",
@@ -2592,6 +2606,8 @@ const BOUNDED: [&str; 12] = [
     "shape=umlFrame;width=70;height=24;flipV=1;whiteSpace=wrap;html=1;",
     "shape=callout;perimeter=calloutPerimeter;whiteSpace=wrap;html=1;",
     "shape=callout;size=18;rounded=1;flipV=1;rotation=90;whiteSpace=wrap;html=1;",
+    "shape=umlLifeline;perimeter=lifelinePerimeter;size=30;whiteSpace=wrap;html=1;",
+    "shape=umlLifeline;lifelineMirror=1;rounded=1;flipV=1;whiteSpace=wrap;html=1;",
 ];
 
 /// The place draw.io gives the label itself is not written as margins again: the cell says `boundedLbl` and the label's own margins, and the text block is where the first open put it

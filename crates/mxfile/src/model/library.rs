@@ -111,7 +111,7 @@ pub static VALUES_ROW: &str = "drawio_library_values";
 
 /// The shapes that keep values in [`VALUES_ROW`], and the keys of the style they keep, in the order a save writes them: a library's shapes by how their names begin (a text that
 /// ends with `.` or `_`), or one of the outlines draw.io draws itself by its whole name (public issue #65; a `cloud` has no parameter to keep).
-const KEPT_KEYS: [(&str, &[&str]); 12] = [
+const KEPT_KEYS: [(&str, &[&str]); 13] = [
     ("mxgraph.bpmn.", &["direction", "outline", "symbol", "bpmnShapeType", "taskMarker", "gwType"]),
     ("mxgraph.c4.", &["direction"]),
     (ANNOTATIONS, &["direction"]),
@@ -125,6 +125,10 @@ const KEPT_KEYS: [(&str, &[&str]); 12] = [
     // `pointerEvents=0` lets a click in draw.io through the frame to what it holds.
     ("umlFrame", &["width", "height", "pointerEvents"]),
     ("callout", &["size", "position", "position2", "base", "rounded", "arcSize", "perimeter"]),
+    (
+        "umlLifeline",
+        &["size", "participant", "lifelineMirror", "lifelineDashed", "lifelineColor", "rounded", "arcSize", "absoluteArcSize", "perimeter"],
+    ),
 ];
 
 /// The keys of [`KEPT_KEYS`] that hold a number: an outline's parameters.
@@ -160,13 +164,14 @@ fn keys_kept_of(shape: &str) -> &'static [&'static str] {
     found.unwrap_or_default()
 }
 
-/// Whether `value` is one a style may hold for a kept key: one of the four directions; for an outline's parameter a finite number written in digits; else a word of letters,
-/// digits, `_` and `-`. None can end its pair.
+/// Whether `value` is one a style may hold for a kept key: one of the four directions; for an outline's parameter a finite number written in digits; for a colour a word or `#` and
+/// hexadecimal digits; else a word of letters, digits, `_` and `-`. None can end its pair.
 fn is_kept_value(key: &str, value: &str) -> bool {
     let short = !value.is_empty() && value.len() <= MOST_VALUE_BYTES;
     match key {
         "direction" => is_arrow_value(key, value),
         _ if NUMBER_KEYS.contains(&key) => short && is_arrow_value(key, value),
+        "lifelineColor" if value.starts_with('#') => matches!(value.len(), 4 | 7 | 9) && value.bytes().skip(1).all(|b| b.is_ascii_hexdigit()),
         _ => short && value.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'),
     }
 }
@@ -204,7 +209,7 @@ pub fn figure_sections(shape: &str, kept: Option<&str>, width: f64, height: f64)
 }
 
 /// How far in from the left, the top, the right and the bottom of its box of `width` by `height` inches, in inches, draw.io lays out the label of the shape [`figure_sections`] builds
-/// (the front of a `cube`, the body or the tab of a `folder`, the tab of a `umlFrame`, the body of a `callout`), before any flip: a save that writes the shape by its name says the place of the label from there. `None` for a figure
+/// (the front of a `cube`, the body or the tab of a `folder`, the tab of a `umlFrame`, the body of a `callout`, the head of a `umlLifeline`), before any flip: a save that writes the shape by its name says the place of the label from there. `None` for a figure
 /// whose label has the whole box, and where there is no figure.
 pub fn figure_label_inset(shape: &str, kept: Option<&str>, width: f64, height: f64) -> Option<[f64; 4]> {
     of_figure(shape, kept, (width, height), |family, cx| outlines::label_inset(family, cx, (false, false)))?.map(|inset| inset.values(width, height))
@@ -225,7 +230,8 @@ fn of_figure<T>(shape: &str, kept: Option<&str>, (width, height): (f64, f64), ma
 }
 
 /// Whether the corners of the outline the `figure` row of the shape name `shape` draws are rounded by the shape's `Rounding`, as draw.io rounds a polygon's by `rounded` and `arcSize`.
-/// A `folder` and a `callout` are not: draw.io rounds the body of the one alone, and leaves the tip of the other, which their rows do. `false` for a name with no such row.
+/// A `folder`, a `callout` and a `umlLifeline` are not: draw.io rounds the body of the first alone, leaves the tip of the second, and rounds the last by its head's sides, which
+/// their rows do. `false` for a name with no such row.
 pub fn figure_takes_rounding(shape: &str) -> bool {
     find(shape, None).is_some_and(|row| row.kind == Kind::Figure && Family::of(Some(row.target)).corners().is_some())
 }
@@ -1038,7 +1044,7 @@ mod tests {
     #[test]
     fn an_outline_draw_io_draws_itself_has_a_figure_row_of_its_own_name() {
         let turned = |way: &'static str| move |key: &str| (key == "direction").then_some(way);
-        for name in ["cloud", "singleArrow", "doubleArrow", "curlyBracket", "module", "folder", "cube", "umlFrame", "callout"] {
+        for name in ["cloud", "singleArrow", "doubleArrow", "curlyBracket", "module", "folder", "cube", "umlFrame", "callout", "umlLifeline"] {
             assert_eq!(choose(name, None, |_| None).map(|r| (r.target, r.kind)), Some((name, Kind::Figure)), "{name}");
             assert_eq!(choose(name, None, turned("south")), None, "{name}: turned inside its box, it is no figure");
         }
@@ -1079,6 +1085,14 @@ mod tests {
             kept("callout", "size=3;position=0.2;position2=b;perimeter=calloutPerimeter"),
             [("size", "3"), ("position", "0.2"), ("perimeter", "calloutPerimeter")]
         );
+        assert_eq!(
+            kept("umlLifeline", "size=30;participant=umlActor;lifelineMirror=1;lifelineColor=#FF0000;perimeter=a b"),
+            [("size", "30"), ("participant", "umlActor"), ("lifelineMirror", "1"), ("lifelineColor", "#FF0000")]
+        );
+        assert_eq!(kept("umlLifeline", "lifelineColor=red"), [("lifelineColor", "red")]);
+        for bad in ["#", "#12345", "#GGGGGG", "##FF000", "light-dark(#000000,#FFFFFF)"] {
+            assert_eq!(values_of("umlLifeline", &format!("lifelineColor={bad}")).count(), 0, "{bad}");
+        }
         // A BPMN shape still keeps its words.
         assert_eq!(kept("mxgraph.bpmn.event", "outline=throwing;symbol=message"), [("outline", "throwing"), ("symbol", "message")]);
     }

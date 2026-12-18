@@ -1,9 +1,9 @@
 //! Where the label of an outline draw.io draws itself lands (public issue #65): draw.io lays the label of a cube out on its front, and that of a folder in its body or its tab, when the
-//! style says `boundedLbl=1`, and that of a frame in its tab and of a
-//! callout in its body always. The text block is read back as the box it is on the page, flips and turned text included, and compared with draw.io's own arithmetic in px.
+//! style says `boundedLbl=1`, and that of a frame in its tab, of a
+//! callout in its body and of a lifeline in its head always. The text block is read back as the box it is on the page, flips and turned text included, and compared with draw.io's own arithmetic in px.
 //!
-//! The arithmetic is adapted from draw.io's `getLabelMargins` of `CubeShape`, `FolderShape`, `UmlFrame` and `CalloutShape` (`src/main/webapp/js/grapheditor/Shapes.js`, Apache License
-//! 2.0, Copyright (c) 2006-2015, JGraph Holdings Ltd): see `NOTICE` and `docs/provenance.md`.
+//! The arithmetic is adapted from draw.io's `getLabelMargins` of `CubeShape`, `FolderShape`, `UmlFrame` and `CalloutShape`, and from `getLabelBounds` of `UmlLifeline`
+//! (`src/main/webapp/js/grapheditor/Shapes.js`, Apache License 2.0, Copyright (c) 2006-2015, JGraph Holdings Ltd): see `NOTICE` and `docs/provenance.md`.
 
 use std::sync::Arc;
 
@@ -194,12 +194,32 @@ fn the_label_of_a_callout_is_in_its_body_whatever_the_style_says_of_bounds() {
 }
 
 #[test]
+fn the_label_of_a_lifeline_is_in_its_head_whatever_the_style_says_of_bounds() {
+    let lifeline = |style: &str| only(&format!("shape=umlLifeline;{WRAP}{style}"), 100.0, 300.0);
+    let shape = lifeline("");
+    lands(&shape, [0.0, 0.0, 0.0, 260.0], "draw.io's head");
+    // The head keeps its height as the lifeline is made longer, and so does the block.
+    assert_eq!(formula(&shape, "TxtHeight").as_deref(), Some("MAX(MIN(0.4,Height),0)"));
+    lands(&lifeline("boundedLbl=0;size=62.5;"), [0.0, 0.0, 0.0, 237.5], "a head of its own height");
+    lands(&lifeline("participant=umlActor;"), [0.0, 0.0, 0.0, 260.0], "on the actor");
+    lands(&lifeline("lifelineMirror=1;size=200;"), [0.0, 0.0, 0.0, 150.0], "a mirrored head is at most half the box, and has the one label");
+    lands(&lifeline("size=500;"), [0.0; 4], "a head as high as the box");
+    lands(&lifeline("flipV=1;"), [0.0, 260.0, 0.0, 0.0], "mirrored, the label is in the head still");
+    lands(&lifeline("direction=south;"), [60.0, 0.0, 0.0, 0.0], "turned south, in its turned head");
+    let group =
+        format!("{}{}", vtx("g", "1", &format!("shape=umlLifeline;{WRAP}container=1;"), "Label", 100.0, 300.0), vtx("m", "g", "", "", 10.0, 80.0));
+    lands(&first(&group), [0.0, 0.0, 0.0, 260.0], "a lifeline that holds an activation");
+}
+
+#[test]
 fn the_bounds_of_a_label_are_never_less_than_nothing_whatever_the_style_says() {
     for style in [
         "shape=cube;size=500;",
         "shape=cube;size=1e999;",
         "shape=folder;tabHeight=500;",
         "shape=umlFrame;width=500;height=-3;",
+        "shape=umlLifeline;size=500;lifelineMirror=1;",
+        "shape=umlLifeline;size=-5;",
         "shape=folder;labelInHeader=1;tabWidth=500;tabHeight=500;rounded=1;arcSize=9;",
         "shape=folder;labelInHeader=1;tabWidth=-9;tabHeight=-9;rounded=1;arcSize=-9;",
         "shape=folder;labelInHeader=1;tabWidth=NaN;tabHeight=x;tabPosition=left;rounded=1;arcSize=1e300;absoluteArcSize=1;",
@@ -237,5 +257,6 @@ fn the_bounds_of_a_figures_label_are_given_to_the_save_by_its_name_and_values() 
         assert_eq!(library::figure_label_inset(name, kept, 1.2, 0.8), None, "{name} {kept:?}");
     }
     near(library::figure_label_inset("umlFrame", None, 3.0, 2.0), [0.0, 0.0, 2.4, 1.7]);
+    near(library::figure_label_inset("umlLifeline", Some("size=30"), 1.0, 3.0), [0.0, 0.0, 0.0, 2.7]);
     assert_eq!(library::figure_label_inset("cube", Some("boundedLbl=1"), f64::NAN, 0.8), None);
 }

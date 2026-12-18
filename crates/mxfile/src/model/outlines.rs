@@ -13,8 +13,9 @@
 //! A measure that draw.io keeps in px when the shape is resized (the jetties of a `module`, the tab of a `folder`) is a length in inches, not a share ([`Spot`], [`lengths`](super::lengths)).
 //! `note`, `card` and the cylinders turn theirs into shares of the box as it was read.
 //!
-//! The `cloud`, the `singleArrow`, the `doubleArrow`, the `curlyBracket`, the `module`, the `folder`, the `cube`, the `umlFrame` and the `callout` are adapted from draw.io (Apache License 2.0), as
-//! [`CLOUD_CURVES`], [`single_arrow`], [`double_arrow`], [`curly_bracket`], [`module`], [`folder`], [`cube`], [`uml_frame`] and [`callout`] say.
+//! The `cloud`, the `singleArrow`, the `doubleArrow`, the `curlyBracket`, the `module`, the `folder`, the `cube`, the `umlFrame`, the `callout` and the `umlLifeline` are adapted from
+//! draw.io (Apache License 2.0), as [`CLOUD_CURVES`], [`single_arrow`], [`double_arrow`], [`curly_bracket`], [`module`], [`folder`], [`cube`], [`uml_frame`], [`callout`] and
+//! [`lifeline`] say.
 //!
 //! Where draw.io lays a label out in a part of such a shape, [`label_inset`] says which, as lengths too.
 
@@ -65,6 +66,8 @@ pub(super) enum Family {
     UmlFrame,
     /// `callout`: a box with a tail on its bottom, inside the shape's own box, [`callout`].
     Callout,
+    /// `umlLifeline`: a head with a stem down to the foot of the box, [`lifeline`].
+    Lifeline,
     Line,
     PartialRect,
     Waypoint,
@@ -104,6 +107,7 @@ impl Family {
             Some("cube") => Family::Cube,
             Some("umlFrame") => Family::UmlFrame,
             Some("callout") => Family::Callout,
+            Some("umlLifeline") => Family::Lifeline,
             Some("line") => Family::Line,
             Some("partialRectangle") => Family::PartialRect,
             Some("waypoint") => Family::Waypoint,
@@ -131,7 +135,7 @@ impl Family {
             | Family::DoubleArrow
             | Family::CurlyBracket => Some(Corners::Polygon),
             // A stencil draws its own corners; draw.io rounds none of them for `rounded=1`. A folder's are rows of its body, since its tab has none,
-            // and a callout's are rows too, since the tip of its tail has none.
+            // and a callout's are rows too, since the tip of its tail has none, and a lifeline's, which go by the sides of its head.
             Family::Ellipse
             | Family::DoubleEllipse
             | Family::Cylinder
@@ -141,6 +145,7 @@ impl Family {
             | Family::Cube
             | Family::UmlFrame
             | Family::Callout
+            | Family::Lifeline
             | Family::Line
             | Family::Waypoint
             | Family::Stencil => None,
@@ -218,6 +223,12 @@ pub(super) enum Seg {
     CornerAt {
         via: Spot,
         to: Spot,
+    },
+    /// An ellipse by its centre and the ends of two of its half-axes, one along each side of the box.
+    EllipseAt {
+        centre: Spot,
+        a: Spot,
+        b: Spot,
     },
 }
 
@@ -535,6 +546,7 @@ fn paths_of(family: Family, cx: &Ctx<'_>) -> Vec<Path> {
         Family::Cube => cube(style, &cx.sides()),
         Family::UmlFrame => uml_frame(style, &cx.sides(), cx.body_filled),
         Family::Callout => vec![callout(style, &cx.sides())],
+        Family::Lifeline => lifeline(style, &cx.sides()),
     }
 }
 
@@ -546,6 +558,28 @@ fn px_of(style: &Style, key: Key, default: f64) -> f64 {
 /// Lines through `points`.
 fn through(points: &[(&Len, &Len)]) -> Vec<Seg> {
     points.iter().enumerate().map(|(i, (x, y))| if i == 0 { Seg::MoveAt(Spot::new(x, y)) } else { Seg::LineAt(Spot::new(x, y)) }).collect()
+}
+
+/// A box as wide as the frame, from `top` down to `bottom`, whose corners are arcs of the radius `r`.
+fn round_box(w: &Len, (top, bottom): (&Len, &Len), r: &Len) -> Vec<Seg> {
+    let zero = &Len::ZERO;
+    // The middle of a corner's arc is this much of its radius in from each side.
+    let off = &r.times(1.0 - std::f64::consts::FRAC_1_SQRT_2);
+    let (right, high, low) = (&w.minus(r), &top.plus(r), &bottom.minus(r));
+    let (far, near, deep) = (&w.minus(off), &top.plus(off), &bottom.minus(off));
+    let arc = |via: (&Len, &Len), to: (&Len, &Len)| Seg::CornerAt { via: Spot::new(via.0, via.1), to: Spot::new(to.0, to.1) };
+    let line = |x: &Len, y: &Len| Seg::LineAt(Spot::new(x, y));
+    vec![
+        Seg::MoveAt(Spot::new(zero, high)),
+        arc((off, near), (r, top)),
+        line(right, top),
+        arc((far, near), (w, high)),
+        line(w, low),
+        arc((far, deep), (right, bottom)),
+        line(r, bottom),
+        arc((off, deep), (zero, low)),
+        line(zero, high),
+    ]
 }
 
 /// What a `module`'s `jettyWidth` and `jettyHeight` are when the style says nothing, in px.
@@ -622,23 +656,7 @@ fn folder(style: &Style, (w, h): &(Len, Len)) -> Vec<Path> {
     let (from, to) = if style.text(Key::TabPosition) == Some("left") { (r.clone(), tab) } else { (w.minus(&tab), w.minus(&r)) };
     let mut segs = through(&[(&from, &base), (&from, zero), (&to, zero), (&to, &base), (&from, &base)]);
     if round {
-        // The middle of a corner's arc is this much of its radius in from each side.
-        let off = r.times(1.0 - std::f64::consts::FRAC_1_SQRT_2);
-        let (right, bottom, top) = (w.minus(&r), h.minus(&r), base.plus(&r));
-        let (far, deep, near) = (w.minus(&off), h.minus(&off), base.plus(&off));
-        let arc = |via: (&Len, &Len), to: (&Len, &Len)| Seg::CornerAt { via: Spot::new(via.0, via.1), to: Spot::new(to.0, to.1) };
-        let line = |x: &Len, y: &Len| Seg::LineAt(Spot::new(x, y));
-        segs.extend([
-            Seg::MoveAt(Spot::new(zero, &top)),
-            arc((&off, &near), (&r, &base)),
-            line(&right, &base),
-            arc((&far, &near), (w, &top)),
-            line(w, &bottom),
-            arc((&far, &deep), (&right, h)),
-            line(&r, h),
-            arc((&off, &deep), (zero, &bottom)),
-            line(zero, &top),
-        ]);
+        segs.extend(round_box(w, (&base, h), &r));
     } else {
         segs.extend(through(&[(zero, &base), (w, &base), (w, h), (zero, h), (zero, &base)]));
     }
@@ -751,6 +769,77 @@ fn callout(style: &Style, (w, h): &(Len, Len)) -> Path {
     )
 }
 
+/// What a `umlLifeline`'s `size` is when the style says nothing: how high its head is, in px.
+const LIFELINE_HEAD: f64 = 40.0;
+
+/// How high the head of a `umlLifeline` is in a frame `h` high: `size` px, held to the frame, or to half of it with `lifelineMirror=1`, so that the head and the foot never lie over
+/// each other.
+fn lifeline_head(style: &Style, h: &Len) -> Len {
+    let most = if style.flag(Key::LifelineMirror) { h.times(0.5) } else { h.clone() };
+    Len::px(px_of(style, Key::Size, LIFELINE_HEAD).max(0.0)).min(&most)
+}
+
+/// The one `participant` of a `umlLifeline` that is drawn as its head in place of a box.
+const ACTOR: &str = "umlActor";
+
+/// Whether the head of a `umlLifeline` is drawn as the style says: draw.io draws any of its shapes there, and this one a box and the actor.
+pub(super) fn lifeline_head_is_drawn(style: &Style) -> bool {
+    style.text(Key::Participant).is_none_or(|participant| participant == ACTOR)
+}
+
+/// The paths of a `umlLifeline` in a frame of `w` by `h`: its head, a box (with the corners of a rectangle for `rounded=1`) or the actor of `participant=umlActor`; the same at its foot
+/// with `lifelineMirror=1`; and last its stem, with no fill. draw.io draws the stem dashed, unless `lifelineDashed=0`, and in `lifelineColor`: a shape here has one line for all of
+/// it, so the stem has the head's, and the two are kept for the save alone. So is the copy of the label at a mirrored foot not drawn: a shape has one text.
+///
+/// The rows are the same at every size of the box: only the style says which there are.
+///
+/// Adapted from draw.io's `UmlLifeline.prototype.paintBackground` and `UmlActorShape.prototype.paintBackground` (`src/main/webapp/js/grapheditor/Shapes.js`, Apache License 2.0,
+/// Copyright (c) 2006-2015, JGraph Holdings Ltd): the same points, as lengths in the box. See `NOTICE` and `docs/provenance.md`.
+fn lifeline(style: &Style, (w, h): &(Len, Len)) -> Vec<Path> {
+    let zero = &Len::ZERO;
+    let size = &lifeline_head(style, h);
+    let foot = &h.minus(size);
+    let head = |top: &Len, bottom: &Len| -> Vec<Path> {
+        if style.text(Key::Participant) == Some(ACTOR) {
+            return actor(w, top, size);
+        }
+        let corner = style.corner(Corners::Box).map(|radius| match radius {
+            Radius::Percent(p) => w.times(p / 100.0).min(&size.times(p / 100.0)),
+            Radius::Px(px) => Len::px(clamp_px(px)).min(&w.times(0.5)).min(&size.times(0.5)),
+        });
+        let segs = match corner {
+            Some(r) => round_box(w, (top, bottom), &r),
+            None => through(&[(zero, top), (w, top), (w, bottom), (zero, bottom), (zero, top)]),
+        };
+        vec![Path::new(true, true, segs)]
+    };
+    let mut paths = head(zero, size);
+    let mirrored = style.flag(Key::LifelineMirror);
+    if mirrored {
+        paths.extend(head(foot, h));
+    }
+    let middle = &w.times(0.5);
+    paths.push(Path::new(false, true, through(&[(middle, size), (middle, if mirrored { foot } else { h })])));
+    paths
+}
+
+/// The stick figure of draw.io's `umlActor`, as wide as a frame of the width `w` and `size` high from `top` down: its face, and its body, arms and legs, with no fill.
+fn actor(w: &Len, top: &Len, size: &Len) -> Vec<Path> {
+    let zero = &Len::ZERO;
+    let down = |share: f64| top.plus(&size.times(share));
+    let (middle, face, neck, arms, hip, feet) = (&w.times(0.5), &down(0.125), &down(0.25), &down(1.0 / 3.0), &down(2.0 / 3.0), &down(1.0));
+    let circle = Seg::EllipseAt { centre: Spot::new(middle, face), a: Spot::new(&w.times(0.75), face), b: Spot::new(middle, top) };
+    let strokes = [
+        [(middle, neck), (middle, hip)],
+        [(middle, arms), (zero, arms)],
+        [(middle, arms), (w, arms)],
+        [(middle, hip), (zero, feet)],
+        [(middle, hip), (w, feet)],
+    ];
+    let body = strokes.iter().flat_map(|stroke| through(stroke)).collect();
+    vec![Path::new(true, true, vec![circle]), Path::new(false, true, body)]
+}
+
 /// How far in from each side of a shape's box its label is laid out, as lengths.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Inset {
@@ -797,15 +886,16 @@ impl Inset {
 const LABEL_TAB: f64 = 15.0;
 
 /// Where draw.io lays out the label of a shape of `family`, turned and mirrored as [`paths`] turns the outline; `None` for the whole box. With `boundedLbl=1` the label of a `cube` is
-/// on its front, and that of a `folder` in its body, or in its tab with `labelInHeader=1`. That of a `umlFrame` is always in its tab, and that of a `callout`
-/// in its body.
+/// on its front, and that of a `folder` in its body, or in its tab with `labelInHeader=1`. That of a `umlFrame` is always in its tab, that of a `callout`
+/// in its body, and that of a `umlLifeline` in its head.
 ///
-/// Adapted from draw.io's `getLabelMargins` of `CubeShape`, `FolderShape`, `UmlFrame` and `CalloutShape` (`src/main/webapp/js/grapheditor/Shapes.js`, Apache License 2.0, Copyright
-/// (c) 2006-2015, JGraph Holdings Ltd): the same margins, as lengths in the box, not rounded to a whole px. A folder or a frame turned a quarter has its label in its turned tab, where draw.io
-/// measures the tab along the other side of the box. See `NOTICE` and `docs/provenance.md`.
+/// Adapted from draw.io's `getLabelMargins` of `CubeShape`, `FolderShape`, `UmlFrame` and `CalloutShape` and `getLabelBounds` of `UmlLifeline`
+/// (`src/main/webapp/js/grapheditor/Shapes.js`, Apache License 2.0, Copyright (c) 2006-2015, JGraph Holdings Ltd): the same margins, as lengths in the box, not rounded to a whole px.
+/// A folder or a frame turned a quarter has its label in its turned tab, where draw.io measures the tab along the other side of the box; a lifeline turned or mirrored has it in its
+/// head, where draw.io leaves it at the top of the box. See `NOTICE` and `docs/provenance.md`.
 pub(super) fn label_inset(family: Family, cx: &Ctx<'_>, flip: (bool, bool)) -> Option<Inset> {
     let style = cx.style;
-    if !matches!(family, Family::UmlFrame | Family::Callout) && !style.flag(Key::BoundedLbl) {
+    if !matches!(family, Family::UmlFrame | Family::Callout | Family::Lifeline) && !style.flag(Key::BoundedLbl) {
         return None;
     }
     let (w, h) = &cx.sides();
@@ -831,6 +921,7 @@ pub(super) fn label_inset(family: Family, cx: &Ctx<'_>, flip: (bool, bool)) -> O
             bottom: h.minus(&held(Key::Height, FRAME_TAB.1, h)),
         },
         Family::Callout => Inset { left: none.clone(), top: none.clone(), right: none, bottom: held(Key::Size, CALLOUT_TAIL.0, h) },
+        Family::Lifeline => Inset { left: none.clone(), top: none.clone(), right: none, bottom: h.minus(&lifeline_head(style, h)) },
         _ => return None,
     };
     Some(inset.oriented(cx.direction, flip))
@@ -951,6 +1042,10 @@ pub(super) fn paths(family: Family, cx: &Ctx<'_>, flip: (bool, bool)) -> Vec<Pat
                 Seg::MoveAt(ref p) => Seg::MoveAt(p.oriented(cx.direction, flip)),
                 Seg::LineAt(ref p) => Seg::LineAt(p.oriented(cx.direction, flip)),
                 Seg::CornerAt { ref via, ref to } => Seg::CornerAt { via: via.oriented(cx.direction, flip), to: to.oriented(cx.direction, flip) },
+                Seg::EllipseAt { ref centre, ref a, ref b } => {
+                    let [centre, a, b] = [centre, a, b].map(|p| p.oriented(cx.direction, flip));
+                    Seg::EllipseAt { centre, a, b }
+                }
                 // A disc and an ellipse are the same turned and mirrored.
                 Seg::Ellipse(disc) => Seg::Ellipse(disc),
             };
@@ -1052,6 +1147,10 @@ fn seg_row(forms: &mut Forms<'_>, ix: u32, seg: &Seg, b: Box2) -> Result<Arc<dia
             let (a, bb) = spot(forms, via)?;
             // A circle's axes are as long as each other in any box.
             Ok(row(ix, Some("EllipticalArcTo"), vec![("X", x), ("Y", y), ("A", a), ("B", bb), ("C", plain(0.0)), ("D", plain(1.0))]))
+        }
+        Seg::EllipseAt { ref centre, a: ref along, b: ref across } => {
+            let ((x, y), (a, bb), (c, d)) = (spot(forms, centre)?, spot(forms, along)?, spot(forms, across)?);
+            Ok(row(ix, Some("Ellipse"), vec![("X", x), ("Y", y), ("A", a), ("B", bb), ("C", c), ("D", d)]))
         }
         Seg::Ellipse(disc) => ellipse_row(forms, ix, disc, b),
         Seg::Cubic { c1, c2, to } => {

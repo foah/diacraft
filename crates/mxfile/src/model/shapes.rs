@@ -391,7 +391,11 @@ impl Builder {
             self.stand_in(sheet, cx);
         } else if let Some((row, _)) = figure {
             // Drawn, and saved back under its name with the values that drew it, while its outline is still the one they build (public issue #65).
-            self.drawn.add(row.key);
+            if family == Family::Lifeline && !outlines::lifeline_head_is_drawn(style) {
+                self.approx.add(row.key);
+            } else {
+                self.drawn.add(row.key);
+            }
             keep_names(sheet, style);
             if let Some(values) = style.text(Key::Shape).and_then(|name| library::box_values(name, |key| box_value(style, key))) {
                 kit::user_row(sheet, library::VALUES_ROW, &values);

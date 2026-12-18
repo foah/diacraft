@@ -202,6 +202,10 @@ keys! {
     Position = "position" => Ty::Num(None),
     /// `position2`: where the tip of a `callout`'s tail is, a share of its width. No built-in value here: the outline gives it.
     Position2 = "position2" => Ty::Num(None),
+    /// `participant`: the shape draw.io draws as the head of a `umlLifeline`, a box when the style names none.
+    Participant = "participant" => Ty::Text,
+    /// `lifelineMirror`: whether a `umlLifeline` has its head at its foot too.
+    LifelineMirror = "lifelineMirror" => Ty::Flag(false),
     /// `startSize`: a connector's start mark (S-R29, 6 px) or a swimlane's header (S-R9, 40 px). No built-in value: it depends on the cell.
     StartSize = "startSize" => Ty::Num(None),
     /// `endSize`: a connector's end mark in px (S-R29, 6 by default).

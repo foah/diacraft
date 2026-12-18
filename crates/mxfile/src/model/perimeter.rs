@@ -2,7 +2,7 @@
 //! carried to the page through.
 //!
 //! **The outline is the shape's own** (the table): a box for the box-shaped, the stand-ins, the arrows, the curly bracket, the module, the folder, the cube and the frame (draw.io gives them no perimeter of their own), an ellipse for the ellipses (and a 6 px disc for a waypoint), and for the polygons
-//! and the cylinders and the document the first path the outline module builds for it, its arcs and curves flattened to sixteen steps each (a cloud and a callout by the perimeter its style names). It is measured in the shape's own box, in px from its
+//! and the cylinders and the document the first path the outline module builds for it, its arcs and curves flattened to sixteen steps each (a cloud, a callout and a lifeline by the perimeter its style names). It is measured in the shape's own box, in px from its
 //! top-left corner with y down, as the outline is built, and carried to the page by [`Xf`]: mirrored within the box (a flip of the shape's own, the outline of a group being mirrored when it is
 //! built) and then turned about the box's centre, as draw.io draws it (S-R20). A crossing is worked out in the box and carried out, so a turned or mirrored shape needs no special case.
 //!
@@ -71,6 +71,8 @@ pub(super) enum Outline {
     Rect,
     /// A part of the box, a box itself: its top-left corner and its size. An end aims from its middle, not from the box's.
     Part { x: f64, y: f64, w: f64, h: f64 },
+    /// A line from a point to a point, which an end lies on where it is nearest to what it aims at.
+    Stem { from: Pt, to: Pt },
     /// An ellipse about the box's centre with these half-axes.
     Ellipse { rx: f64, ry: f64 },
     /// A closed polygon: its corners, the last joined to the first.
@@ -81,7 +83,7 @@ impl Outline {
     /// How many pieces the outline has: the steps a crossing walks, charged by the caller.
     pub(super) fn size(&self) -> usize {
         match self {
-            Outline::Rect | Outline::Part { .. } | Outline::Ellipse { .. } => 4,
+            Outline::Rect | Outline::Part { .. } | Outline::Stem { .. } | Outline::Ellipse { .. } => 4,
             Outline::Poly(points) => points.len(),
         }
     }
@@ -124,8 +126,22 @@ pub(super) fn outline(family: Family, style: &Style, w: f64, h: f64, flip: (bool
                 Outline::Part { x: left, y: top, w: (w - left - right).max(0.0), h: (h - top - bottom).max(0.0) }
             })
         }
-        Family::Callout => Outline::Rect,
+        // A lifeline's `lifelinePerimeter` is its stem, so that a message leaves it level. draw.io moves the end off the line's middle by half the line's weight, which this does not.
+        Family::Lifeline if style.text(Key::Perimeter) == Some("lifelinePerimeter") => {
+            let ctx = Ctx { style, w, h, direction: style.direction(), body_filled: false };
+            match paths(family, &ctx, flip).last().map(|path| path.segs.as_slice()) {
+                Some([Seg::MoveAt(from), Seg::LineAt(to)]) => Outline::Stem { from: placed(from, w, h), to: placed(to, w, h) },
+                _ => Outline::Rect,
+            }
+        }
+        Family::Callout | Family::Lifeline => Outline::Rect,
     }
+}
+
+/// Where a point of lengths is in a box of `w` by `h` px, in px.
+fn placed(p: &Spot, w: f64, h: f64) -> Pt {
+    let (x, y) = p.at(w / PX_PER_IN, h / PX_PER_IN);
+    Pt { x: x * PX_PER_IN, y: y * PX_PER_IN }
 }
 
 /// The first path the outline module builds for a shape of `family`, as a polygon.
@@ -147,10 +163,7 @@ fn cubic_at(p0: (f64, f64), c1: (f64, f64), c2: (f64, f64), p3: (f64, f64), t: f
 fn polygon(segs: &[Seg], w: f64, h: f64) -> Outline {
     let mut points: Vec<Pt> = Vec::with_capacity(segs.len().saturating_add(2 * ARC_STEPS as usize));
     let mut pen = (0.0f64, 0.0f64);
-    let placed = |p: &Spot| {
-        let (x, y) = p.at(w / PX_PER_IN, h / PX_PER_IN);
-        Pt { x: x * PX_PER_IN, y: y * PX_PER_IN }
-    };
+    let placed = |p: &Spot| placed(p, w, h);
     for seg in segs {
         match *seg {
             Seg::Move(x, y) | Seg::Line(x, y) => {
@@ -178,7 +191,7 @@ fn polygon(segs: &[Seg], w: f64, h: f64) -> Outline {
             }
             Seg::MoveAt(ref p) | Seg::LineAt(ref p) => points.push(placed(p)),
             Seg::CornerAt { ref via, ref to } => points.extend([placed(via), placed(to)]),
-            Seg::Ellipse(_) => {}
+            Seg::Ellipse(_) | Seg::EllipseAt { .. } => {}
         }
     }
     if points.len() < 3 { Outline::Rect } else { Outline::Poly(points) }
@@ -191,13 +204,16 @@ pub(super) fn crossing(outline: &Outline, w: f64, h: f64, toward: Pt) -> Pt {
         let local = crossing(&Outline::Rect, w, h, Pt { x: toward.x - x, y: toward.y - y });
         return Pt { x: local.x + x, y: local.y + y };
     }
+    if let Outline::Stem { from, to } = *outline {
+        return nearest(from, to, toward);
+    }
     let c = Pt { x: w * 0.5, y: h * 0.5 };
     let (dx, dy) = (toward.x - c.x, toward.y - c.y);
     if !(dx.is_finite() && dy.is_finite()) || (dx.abs() < 1.0e-12 && dy.abs() < 1.0e-12) {
         return c;
     }
     let t = match outline {
-        Outline::Rect | Outline::Part { .. } => rect_t(w, h, dx, dy),
+        Outline::Rect | Outline::Part { .. } | Outline::Stem { .. } => rect_t(w, h, dx, dy),
         Outline::Ellipse { rx, ry } => ellipse_t(*rx, *ry, dx, dy),
         Outline::Poly(_) if w == 0.0 || h == 0.0 => rect_t(w, h, dx, dy),
         Outline::Poly(points) => match poly_t(points, c, dx, dy) {
@@ -210,6 +226,17 @@ pub(super) fn crossing(outline: &Outline, w: f64, h: f64, toward: Pt) -> Pt {
         Some(t) if t.is_finite() => Pt { x: c.x + dx * t, y: c.y + dy * t },
         _ => c,
     }
+}
+
+/// The point of the line from `a` to `b` that is the nearest to `p`: `a` for a line of no length and for a point that is nowhere.
+fn nearest(a: Pt, b: Pt, p: Pt) -> Pt {
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    let t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy);
+    if !t.is_finite() {
+        return a;
+    }
+    let t = t.clamp(0.0, 1.0);
+    Pt { x: a.x + dx * t, y: a.y + dy * t }
 }
 
 /// The share of `(dx, dy)` that reaches the sides of a box of `w` by `h` from its centre.
@@ -296,5 +323,12 @@ mod tests {
         assert!(near(crossing(&Outline::Rect, 100.0, 50.0, pt(50.0, 25.0)), pt(50.0, 25.0)));
         assert!(near(crossing(&Outline::Rect, 0.0, 0.0, pt(5.0, 5.0)), pt(0.0, 0.0)));
         assert!(near(crossing(&Outline::Rect, 100.0, 50.0, pt(f64::NAN, 1.0)), pt(50.0, 25.0)));
+        // A stem: the nearest of its points, and its first where there is none.
+        let stem = Outline::Stem { from: pt(50.0, 40.0), to: pt(50.0, 300.0) };
+        assert!(near(crossing(&stem, 100.0, 300.0, pt(400.0, 120.0)), pt(50.0, 120.0)));
+        assert!(near(crossing(&stem, 100.0, 300.0, pt(50.0, 150.0)), pt(50.0, 150.0)), "the centre of the box is on it");
+        assert!(near(crossing(&stem, 100.0, 300.0, pt(400.0, f64::NAN)), pt(50.0, 40.0)));
+        let none = Outline::Stem { from: pt(50.0, 300.0), to: pt(50.0, 300.0) };
+        assert!(near(crossing(&none, 100.0, 300.0, pt(400.0, 120.0)), pt(50.0, 300.0)));
     }
 }

@@ -334,6 +334,27 @@ fn m_edge_r2_a_floating_end_on_a_callout_lies_on_its_body_when_its_perimeter_say
     at("", (250.0, 500.0), (250.0, 280.0), "no perimeter of its own: the box");
 }
 
+/// A lifeline's `lifelinePerimeter` is its stem: a floating end lies on it at its own height, held between the head and the foot. With no perimeter of its own it is the box.
+#[test]
+fn m_edge_r2_a_floating_end_on_a_lifeline_lies_on_its_stem_when_its_perimeter_says_so() {
+    // 100 by 300 px at (200, 200), with a head 40 px high: the stem runs from (250, 240) to (250, 500).
+    let at = |style: &str, to: (f64, f64), want: (f64, f64), what: &str| {
+        near(floating_begin(&format!("shape=umlLifeline;{style}"), 100.0, 300.0, to), want, what);
+    };
+    let stem = "perimeter=lifelinePerimeter";
+    at(stem, (500.0, 300.0), (250.0, 300.0), "a message to the east leaves level");
+    at(stem, (0.0, 410.5), (250.0, 410.5), "and one to the west");
+    at(stem, (500.0, 100.0), (250.0, 240.0), "above the head, from the top of the stem");
+    at(stem, (500.0, 900.0), (250.0, 500.0), "below the foot, from its end");
+    at("perimeter=lifelinePerimeter;size=100", (500.0, 100.0), (250.0, 300.0), "a higher head");
+    at("perimeter=lifelinePerimeter;lifelineMirror=1", (500.0, 900.0), (250.0, 460.0), "off the mirrored foot");
+    at("perimeter=lifelinePerimeter;participant=umlActor", (500.0, 100.0), (250.0, 240.0), "under an actor");
+    at("perimeter=lifelinePerimeter;flipV=1", (500.0, 900.0), (250.0, 460.0), "mirrored, the head is at the bottom");
+    at("perimeter=lifelinePerimeter;direction=south", (230.0, 0.0), (230.0, 350.0), "turned south, the stem lies level");
+    at("perimeter=lifelinePerimeter;size=900", (500.0, 100.0), (250.0, 500.0), "a head as high as the box");
+    at("", (500.0, 350.0), (300.0, 350.0), "no perimeter of its own: the box");
+}
+
 /// The distance from `p` to the segment `a` to `b`.
 fn distance_to_segment(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
