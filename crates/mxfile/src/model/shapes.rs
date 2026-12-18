@@ -10,7 +10,8 @@
 //! * **A hidden cell** (`visible="0"`) is kept hidden: `NoShow` 1 on each of its sections and `HideText` 1, unless it is a child of a container that was folded.
 //! * **A stand-in** (S-R13): a shape the table does not name is the box, counted by its name (`drawio_shape_approximated`), with the name kept in a `User` row `drawio_shape` and the
 //!   icon it names (`resIcon`, `prIcon`, `grIcon`) in `drawio_icon`, with the key it came from in `drawio_icon_key` (M-KEEP). A block arrow keeps its `direction`, `dy` and `notch` too
-//!   (`library::ARROW_VALUES_ROW`), and a BPMN or C4 shape the values that drew it (`library::VALUES_ROW`).
+//!   (`library::ARROW_VALUES_ROW`), and a BPMN or C4 shape the values that drew it (`library::VALUES_ROW`). A shape a `figure` row draws keeps its name too, and an outline draw.io
+//!   draws itself the numbers that drew it in the same row.
 //! * The effects that have no place (`glass`, `sketch`, `comic`, `rough`) are counted, one for each a cell turns on, and the shape is drawn plain.
 //! * **A picture** (M-IMAGE, [`images`](super::images)): a `shape=image` is a `Foreign` shape, and an `image` on another shape makes it a group of itself and the picture.
 //!
@@ -372,9 +373,12 @@ impl Builder {
         if family == Family::Stand {
             self.stand_in(sheet, cx);
         } else if let Some((row, _)) = figure {
-            // Drawn, and saved back under its name.
+            // Drawn, and saved back under its name with the values that drew it, while its outline is still the one they build (public issue #65).
             self.drawn.add(row.key);
             keep_names(sheet, style);
+            if let Some(values) = style.text(Key::Shape).and_then(|name| library::box_values(name, |key| box_value(style, key))) {
+                kit::user_row(sheet, library::VALUES_ROW, &values);
+            }
         }
         Ok(())
     }

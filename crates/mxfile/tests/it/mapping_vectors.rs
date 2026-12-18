@@ -794,7 +794,7 @@ pub(crate) mod shapes_model {
         for (k, (got, want)) in curves.iter().zip(CLOUD).enumerate() {
             same_points(&[got.0, got.1, got.2], &[want.0, want.1, want.2], &format!("curve {}", k + 1));
         }
-        // It is drawn as itself: no stand-in, no kept name and no rounding.
+        // It is drawn as itself: no stand-in and no rounding.
         assert_eq!(warning(&read, "drawio_shape_approximated").0, 0);
         assert!(!s.has("Rounding"));
         let read = read_cells(&vtx("2", "1", "shape=cloud;rounded=1", 0.0, 0.0, 120.0, 80.0));
@@ -965,6 +965,63 @@ pub(crate) mod shapes_model {
             &[(1.0, 1.0), (1.0, 0.5), (0.5, 0.5), (0.5, 0.0), (0.5, 0.5), (0.0, 0.5), (0.0, 1.0)],
             "a bracket turned south",
         );
+    }
+
+    /// The four outlines draw.io draws itself that a `figure` row names (public issue #65): the name, a style with values of its own, and what the shape keeps of them.
+    const OWN_OUTLINES: [(&str, &str, Option<&str>); 4] = [
+        ("cloud", "shape=cloud;whiteSpace=wrap;html=1;", None),
+        ("singleArrow", "shape=singleArrow;arrowWidth=0.4;arrowSize=0.25;whiteSpace=wrap;html=1;", Some("arrowWidth=0.4;arrowSize=0.25")),
+        ("doubleArrow", "shape=doubleArrow;arrowSize=0.3;whiteSpace=wrap;html=1;", Some("arrowSize=0.3")),
+        ("curlyBracket", "shape=curlyBracket;size=0.25;rounded=1;whiteSpace=wrap;html=1;", Some("size=0.25")),
+    ];
+
+    #[test]
+    fn m_keep_an_outline_draw_io_draws_itself_keeps_its_name_and_values_and_can_be_built_again() {
+        for (name, style, kept) in OWN_OUTLINES {
+            let read = read_cells(&vtx("2", "1", style, 0.0, 0.0, 120.0, 80.0));
+            let shape = only(&read);
+            let s = S(&shape);
+            let user = s.user();
+            assert_eq!(user.get("drawio_shape").map(String::as_str), Some(name), "{style}");
+            assert_eq!(user.get("drawio_library_values").map(String::as_str), kept, "{style}");
+            assert_eq!(warning(&read, "drawio_library_shape_drawn"), (1, vec![format!("{name} 1")]), "{style}");
+            assert_eq!(warning(&read, "drawio_shape_approximated").0, 0, "{style}");
+            // What a save compares the outline with: the sections the open wrote, built again from the name, the kept values and the box in inches.
+            let own: Vec<Arc<Section>> = s.geo().into_iter().map(|g| g.section).collect();
+            let built = diacraft_mxfile::library::figure_sections(name, kept, 1.2, 0.8).unwrap_or_else(|| panic!("{name} is built"));
+            assert_eq!(built, own, "{name}");
+        }
+    }
+
+    #[test]
+    fn m_keep_an_outline_turned_inside_its_box_or_with_members_keeps_no_name() {
+        for style in ["shape=singleArrow;direction=north", "shape=cloud;direction=south"] {
+            let read = read_cells(&vtx("2", "1", style, 0.0, 0.0, 120.0, 80.0));
+            let user = S(&only(&read)).user();
+            assert_eq!(user.get("drawio_shape"), None, "{style}");
+            assert_eq!(warning(&read, "drawio_library_shape_drawn").0, 0, "{style}");
+        }
+        let cells =
+            format!("{}{}", vtx("2", "1", "shape=doubleArrow;arrowSize=0.3", 0.0, 0.0, 200.0, 100.0), vtx("3", "2", "", 10.0, 40.0, 20.0, 20.0));
+        let read = read_cells(&cells);
+        assert_eq!(S(&only(&read)).user().get("drawio_shape"), None, "a group");
+    }
+
+    #[test]
+    fn m_keep_an_outline_is_built_again_only_for_a_figure_row_and_a_finite_box() {
+        use diacraft_mxfile::library::figure_sections;
+        assert!(figure_sections("hexagon", None, 1.0, 1.0).is_none(), "no figure row");
+        assert!(figure_sections("singleArrowhead", None, 1.0, 1.0).is_none());
+        assert!(figure_sections("mxgraph.flowchart.process", None, 1.0, 1.0).is_none(), "a master row");
+        for (w, h) in [(f64::NAN, 1.0), (1.0, f64::INFINITY)] {
+            assert!(figure_sections("cloud", None, w, h).is_none(), "{w} by {h}");
+        }
+        // Kept text a file holds is checked again: a value that is no number is left out, and the outline is the default one.
+        let plain = figure_sections("singleArrow", None, 1.0, 0.5).unwrap();
+        assert_eq!(figure_sections("singleArrow", Some("arrowWidth=abc;arrowSize=;shape=cloud"), 1.0, 0.5).unwrap(), plain);
+        assert_ne!(figure_sections("singleArrow", Some("arrowWidth=0.5"), 1.0, 0.5).unwrap(), plain);
+        // The figure row of a library shape is built too: the flowchart's start is an ellipse.
+        assert_eq!(figure_sections("mxgraph.flowchart.start_1", None, 1.0, 1.0).unwrap().len(), 1);
     }
 
     #[test]

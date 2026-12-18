@@ -787,6 +787,29 @@ impl<'d> Mapper<'_, 'd> {
         sections.is_empty() && !cut || named.is_some_and(|keys| keys.iter().any(|(k, _)| *k == "rounded"))
     }
 
+    /// Whether the shape is a library shape of draw.io's, or one of draw.io's own outlines, that a `figure` row drew and still is (S-R52, public issue #65): it has no master (a
+    /// Replace Shape gives it one), and either `named`, the keys of the one outline it shows, name the figure the key table gives its draw.io `name` (with its icon), or the
+    /// sections it shows, all read, are those the open writes for that name, the values it kept and its size now.
+    fn drawn_as_figure(
+        &self,
+        sheet: &SheetRef,
+        shape: &Shape,
+        (name, icon): (&str, Option<&str>),
+        named: Option<&[(&'static str, String)]>,
+        (sections, cut, size): (&[Section], bool, Size),
+    ) -> bool {
+        let Some(row) = library::find(name, icon).filter(|row| row.kind == library::Kind::Figure) else { return false };
+        if shape.master.is_some() {
+            return false;
+        }
+        if named.is_some_and(|keys| keys.iter().any(|(key, _)| *key == row.target)) {
+            return true;
+        }
+        let kept = user_text(self.reader, sheet, library::VALUES_ROW);
+        !cut && library::figure_sections(name, kept.as_deref(), size.width, size.height)
+            .is_some_and(|rebuilt| outline::is_figure(sections, &rebuilt, size))
+    }
+
     /// The keys of the outline of a shape that is no picture (M-OUT-GEO).
     fn outline(&mut self, sheet: &SheetRef, shape: &Shape, sections: &[Section], cut: bool, size: Size, style: &mut Vec<(&'static str, String)>) {
         let reader = self.reader;
@@ -803,9 +826,12 @@ impl<'d> Mapper<'_, 'd> {
         let master_drawn = master_row.is_some();
         if let Some((name, icon)) = stand_in(reader, sheet) {
             // So does one drawn as a figure, while its outline is still the figure's: the outline's own key would draw over the library shape's, so it is not written.
-            let figure_drawn = drawn_as_figure(shape, &name, icon.as_ref().map(|(_, value)| value.as_str()), named.as_deref());
+            let icon_value = icon.as_ref().map(|(_, value)| value.as_str());
+            let figure_drawn = self.drawn_as_figure(sheet, shape, (&name, icon_value), named.as_deref(), (sections, cut, size));
+            // A figure made the box is an edit of its outline, not the stand-in box it never was.
+            let figure_name = library::find(&name, icon_value).is_some_and(|row| row.kind == library::Kind::Figure);
             // A stand-in has no master: one that was drawn as a master and no longer is (an edit, a Replace Shape) is written by its outline.
-            if master_drawn || figure_drawn || shape.master.is_none() && (sections.is_empty() && !cut || is_box) {
+            if master_drawn || figure_drawn || shape.master.is_none() && (sections.is_empty() && !cut || is_box && !figure_name) {
                 style.push(("shape", name.clone()));
                 if let Some((key, value)) = icon {
                     style.push((key, value));
@@ -824,6 +850,10 @@ impl<'d> Mapper<'_, 'd> {
                 }
                 if !master_drawn && !figure_drawn {
                     style.extend(named.into_iter().flatten().filter(|(k, v)| !(*k == "rounded" && v == "0")));
+                } else if figure_drawn && rounding > 0.0 {
+                    // A figure's corners are rounded as draw.io rounds a polygon's: by half its `arcSize` in px.
+                    style.push(("rounded", "1".to_owned()));
+                    style.push(("arcSize", number(rounding * 2.0 * PX)));
                 }
                 return;
             }
@@ -922,13 +952,6 @@ fn parts_are_the_masters(shape: &Shape) -> bool {
         left.extend(part.children.iter().map(|part| &**part));
     }
     true
-}
-
-/// Whether the shape is a library shape of draw.io's that a `figure` row drew and still is (S-R52): it has no master (a Replace Shape gives it one), and `named`, the keys of
-/// the one outline it shows, name the figure the key table gives its draw.io name.
-fn drawn_as_figure(shape: &Shape, name: &str, icon: Option<&str>, named: Option<&[(&'static str, String)]>) -> bool {
-    let Some(row) = library::find(name, icon).filter(|row| row.kind == library::Kind::Figure) else { return false };
-    shape.master.is_none() && named.is_some_and(|keys| keys.iter().any(|(key, _)| *key == row.target))
 }
 
 /// Whether a `Geometry` section of a shape's own sheet is an edit of its outline: it is taken out, or holds a cell of its own (a formula or a value, not the master's formula inherited

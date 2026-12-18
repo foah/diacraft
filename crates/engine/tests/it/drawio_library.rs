@@ -526,8 +526,10 @@ fn dlib_v19_no_key_is_found_by_the_search_or_listed() {
     let found_masters = |answer: &Json| -> usize {
         answer["results"].as_array().map_or(0, |stencils| stencils.iter().map(|st| st["masters"].as_array().map_or(0, Vec::len)).sum())
     };
-    // The names of the table are the file's, not DiaCraft's words: no master is found by them, and the listing does not hold them.
-    for text in std::iter::once("mxgraph").chain(diacraft_mxfile::library::rows().iter().map(|row| row.key)) {
+    // The names of the table are the file's, not DiaCraft's words: no master is found by them, and the listing does not hold them. draw.io's own outlines are named
+    // with plain words (`cloud`) that DiaCraft's masters may be named with too: they are left out, and the other keys show that the table gives the search no word.
+    let keys = diacraft_mxfile::library::rows().iter().filter(|row| row.kind == diacraft_mxfile::library::Kind::Master || row.key.contains('.'));
+    for text in std::iter::once("mxgraph").chain(keys.map(|row| row.key)) {
         let found = run(&mut s, "stencil.search", json!({ "text": text }));
         assert_eq!(found_masters(&found), 0, "{text}: {found}");
     }
@@ -2307,4 +2309,150 @@ fn a_uml_actor_opens_as_the_actor_and_is_saved_back_by_its_name() {
     assert!(is_instance_of(&back, &again[0], "uml-usecase.actor"), "an instance of the Actor again");
     assert_eq!(text(&again[0]), "Customer");
     assert_eq!(check_session(&s), Ok(()));
+}
+
+// ------------------------------------------------------------------------------------------------------------------------------------------------: draw.io's own outlines kept by name (public issue #65)
+
+/// The keys and values a save writes back beside a name.
+type Values = &'static [(&'static str, &'static str)];
+
+/// The four outlines draw.io draws itself that the reader draws as their own `Geometry`: the name, a style with values of its own, and the values a save writes back.
+const OWN_OUTLINES: [(&str, &str, Values); 4] = [
+    ("cloud", "shape=cloud;whiteSpace=wrap;html=1;", &[]),
+    ("singleArrow", "shape=singleArrow;arrowWidth=0.4;arrowSize=0.25;whiteSpace=wrap;html=1;", &[("arrowWidth", "0.4"), ("arrowSize", "0.25")]),
+    ("doubleArrow", "shape=doubleArrow;arrowSize=0.3;whiteSpace=wrap;html=1;", &[("arrowSize", "0.3")]),
+    ("curlyBracket", "shape=curlyBracket;size=0.25;whiteSpace=wrap;html=1;", &[("size", "0.25")]),
+];
+
+/// The `Geometry` sections of a shape's own sheet, in order.
+fn own_geometry(shape: &Shape) -> Vec<Arc<Section>> {
+    shape.sheet.sections.iter().filter(|s| s.name.as_str() == "Geometry").cloned().collect()
+}
+
+/// Each outline opened, saved and opened again is the same outline under the same name, with its values: the save writes it by its name, not as a stencil.
+#[test]
+fn an_outline_draw_io_draws_itself_is_saved_by_its_name_and_values_and_opens_the_same() {
+    for (name, style, values) in OWN_OUTLINES {
+        let (s, _dir, _) = opened("own.drawio", &file_of(&lab("a", style, "Text", 100.0, 100.0, 120.0, 80.0)));
+        let doc = s.document().unwrap();
+        let first = named(doc);
+        assert_eq!(first.len(), 1, "{name}");
+        let xml = saved(doc);
+        let cell = cell_of(doc);
+        let written = style_of(&xml, &cell);
+        assert_eq!(key_of(&xml, &cell, "shape").as_deref(), Some(name), "{written}");
+        assert!(!written.contains("stencil("), "{written}");
+        for (key, value) in values {
+            assert_eq!(key_of(&xml, &cell, key).as_deref(), Some(*value), "{written}");
+        }
+        let back = reopen(&xml);
+        let again = named(&back);
+        assert_eq!(again.len(), 1, "{name}");
+        assert_eq!(user(&again[0], "drawio_shape").as_deref(), Some(name));
+        assert_eq!(text(&again[0]), "Text");
+        assert_eq!(own_geometry(&again[0]), own_geometry(&first[0]), "{name}: the same outline");
+        assert_eq!(check_session(&s), Ok(()));
+    }
+}
+
+/// A resize and a new fill are cell writes that leave the outline the figure's: the save still writes the name, with the new size and fill.
+#[test]
+fn an_outline_draw_io_draws_itself_resized_and_filled_keeps_its_name() {
+    for (name, style, values) in OWN_OUTLINES {
+        let (mut s, _dir, _) = opened("own.drawio", &file_of(&lab("a", style, "", 100.0, 100.0, 120.0, 80.0)));
+        let (id, page) = {
+            let doc = s.document().unwrap();
+            (named(doc)[0].id, doc.first_foreground_page().unwrap().id)
+        };
+        run(&mut s, "sheet.set_cell", json!({"id": id, "page": page, "cell": "Width", "formula": "2.4"}));
+        run(&mut s, "sheet.set_cell", json!({"id": id, "page": page, "cell": "Height", "formula": "0.5"}));
+        run(&mut s, "sheet.set_cell", json!({"id": id, "page": page, "cell": "FillForegnd", "formula": "RGB(255,204,0)"}));
+        let doc = s.document().unwrap();
+        let xml = saved(doc);
+        let cell = cell_of(doc);
+        let written = style_of(&xml, &cell);
+        assert_eq!(key_of(&xml, &cell, "shape").as_deref(), Some(name), "{written}");
+        for (key, value) in values {
+            assert_eq!(key_of(&xml, &cell, key).as_deref(), Some(*value), "{written}");
+        }
+        if name != "curlyBracket" {
+            assert_eq!(key_of(&xml, &cell, "fillColor").as_deref(), Some("#FFCC00"), "{written}");
+        }
+        let element = crate::drawio_save_shapes::cell(&xml, &cell);
+        assert!(element.contains("width=\"240\"") && element.contains("height=\"50\""), "the new size: {element}");
+    }
+}
+
+/// An outline changed in DiaCraft is written with its own outline and without the draw.io name, so that draw.io does not draw the figure over it.
+#[test]
+fn an_outline_draw_io_draws_itself_with_an_edited_row_is_written_as_its_own_outline() {
+    for (name, style, _) in OWN_OUTLINES {
+        let (mut s, _dir, _) = opened("own.drawio", &file_of(&lab("a", style, "", 100.0, 100.0, 120.0, 80.0)));
+        let (id, page) = {
+            let doc = s.document().unwrap();
+            (named(doc)[0].id, doc.first_foreground_page().unwrap().id)
+        };
+        // The first row of each is a MoveTo, none of whose points is at 0.1 of the height from the top.
+        run(&mut s, "sheet.set_cell", json!({"id": id, "page": page, "cell": "Geometry1.Y1", "formula": "Height*0.9"}));
+        let doc = s.document().unwrap();
+        let xml = saved(doc);
+        let written = style_of(&xml, &cell_of(doc));
+        assert!(!written.contains(&format!("shape={name}")), "{written}");
+        assert!(written.contains("shape=stencil("), "{written}");
+        for key in ["arrowWidth=", "arrowSize=", "size="] {
+            assert!(!written.contains(&format!(";{key}")), "no value of the figure: {written}");
+        }
+    }
+}
+
+/// An outline made the box in DiaCraft is that box, not the figure: a stand-in's box goes back by its name, a figure's does not.
+#[test]
+fn an_outline_draw_io_draws_itself_made_the_box_is_written_as_the_box() {
+    let (mut s, _dir, _) = opened("own.drawio", &file_of(&lab("a", "shape=cloud;", "", 100.0, 100.0, 120.0, 80.0)));
+    s.edit("outline", |d| {
+        let part = Arc::make_mut(d.pages.get_mut(0).expect("a page"));
+        let shape = Arc::make_mut(part.shapes.get_mut(0).expect("a shape"));
+        let sheet = Arc::make_mut(&mut shape.sheet);
+        sheet.sections.retain(|s| s.name.as_str() != "Geometry");
+        let mut section = Section::new("Geometry", Some(0));
+        let corners =
+            [("MoveTo", "0", "0"), ("LineTo", "Width", "0"), ("LineTo", "Width", "Height"), ("LineTo", "0", "Height"), ("LineTo", "0", "0")];
+        for (ix, (kind, x, y)) in corners.into_iter().enumerate() {
+            let mut row = Row { ix: Some(u32::try_from(ix + 1).unwrap()), row_type: Some(Arc::from(kind)), ..Row::default() };
+            row.put_cell(&CellName::new("X"), Cell::with_formula(x, None)).unwrap();
+            row.put_cell(&CellName::new("Y"), Cell::with_formula(y, None)).unwrap();
+            section.rows.push(Arc::new(row));
+        }
+        sheet.sections.push(Arc::new(section));
+        Ok(())
+    })
+    .unwrap();
+    let doc = s.document().unwrap();
+    let xml = saved(doc);
+    let written = style_of(&xml, &cell_of(doc));
+    assert!(!written.contains("shape=cloud"), "{written}");
+    assert!(written.contains("rounded=0"), "the box: {written}");
+}
+
+/// A rounded arrow and a rounded bracket keep their rounding when saved by name: draw.io's `arcSize` of a polygon is the corner's px twice over.
+#[test]
+fn a_rounded_outline_draw_io_draws_itself_keeps_its_rounding_by_name() {
+    for style in ["shape=singleArrow;rounded=1;arcSize=30;", "shape=doubleArrow;rounded=1;", "shape=curlyBracket;rounded=1;arcSize=16;"] {
+        let (s, _dir, _) = opened("own.drawio", &file_of(&lab("a", style, "", 100.0, 100.0, 120.0, 80.0)));
+        let doc = s.document().unwrap();
+        let before = number(&named(doc)[0], "Rounding");
+        let xml = saved(doc);
+        let cell = cell_of(doc);
+        let written = style_of(&xml, &cell);
+        assert_eq!(key_of(&xml, &cell, "rounded").as_deref(), Some("1"), "{written}");
+        let back = reopen(&xml);
+        let again = named(&back);
+        assert_eq!(again.len(), 1, "{written}");
+        assert!((number(&again[0], "Rounding") - before).abs() < 1e-9, "{written}");
+    }
+    // Not rounded, it says nothing of it.
+    let (s, _dir, _) = opened("own.drawio", &file_of(&lab("a", "shape=singleArrow;", "", 100.0, 100.0, 120.0, 80.0)));
+    let doc = s.document().unwrap();
+    let xml = saved(doc);
+    assert_eq!(key_of(&xml, &cell_of(doc), "rounded"), None, "{}", style_of(&xml, &cell_of(doc)));
 }

@@ -753,3 +753,7 @@ mxgraph.gcp2.search	cloud.search	master
 mxgraph.mscae.alerts	cloud-management.alerts	master
 mxgraph.mscae.solutions	cloud-management.solutions	master
 umlActor	uml-usecase.actor	master
+cloud	cloud	figure
+singleArrow	singleArrow	figure
+doubleArrow	doubleArrow	figure
+curlyBracket	curlyBracket	figure
