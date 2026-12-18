@@ -13,6 +13,7 @@ mod edge_hostile;
 mod edge_vectors;
 mod embed_vectors;
 mod embed_write;
+mod figure_labels;
 mod file_vectors;
 mod fuzz;
 mod hostile;

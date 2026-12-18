@@ -2317,7 +2317,7 @@ fn a_uml_actor_opens_as_the_actor_and_is_saved_back_by_its_name() {
 type Values = &'static [(&'static str, &'static str)];
 
 /// The outlines draw.io draws itself that the reader draws as their own `Geometry`: the name, a style with values of its own, and the values a save writes back.
-const OWN_OUTLINES: [(&str, &str, Values); 7] = [
+const OWN_OUTLINES: [(&str, &str, Values); 9] = [
     ("cloud", "shape=cloud;whiteSpace=wrap;html=1;", &[]),
     ("singleArrow", "shape=singleArrow;arrowWidth=0.4;arrowSize=0.25;whiteSpace=wrap;html=1;", &[("arrowWidth", "0.4"), ("arrowSize", "0.25")]),
     ("doubleArrow", "shape=doubleArrow;arrowSize=0.3;whiteSpace=wrap;html=1;", &[("arrowSize", "0.3")]),
@@ -2332,6 +2332,16 @@ const OWN_OUTLINES: [(&str, &str, Values); 7] = [
         "folder",
         "shape=folder;tabHeight=14;folderSymbol=triangle;rounded=1;arcSize=0.2;whiteSpace=wrap;html=1;",
         &[("tabHeight", "14"), ("folderSymbol", "triangle"), ("rounded", "1"), ("arcSize", "0.2")],
+    ),
+    (
+        "folder",
+        "shape=folder;tabWidth=70;tabHeight=30;tabPosition=left;html=1;boundedLbl=1;labelInHeader=1;whiteSpace=wrap;",
+        &[("tabWidth", "70"), ("tabHeight", "30"), ("tabPosition", "left"), ("boundedLbl", "1"), ("labelInHeader", "1")],
+    ),
+    (
+        "cube",
+        "shape=cube;size=12.5;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;darkOpacity=0.05;darkOpacity2=0.1;",
+        &[("size", "12.5"), ("boundedLbl", "1"), ("darkOpacity", "0.05"), ("darkOpacity2", "0.1")],
     ),
 ];
 
@@ -2410,7 +2420,7 @@ fn an_outline_draw_io_draws_itself_with_an_edited_row_is_written_as_its_own_outl
         let written = style_of(&xml, &cell_of(doc));
         assert!(!written.contains(&format!("shape={name}")), "{written}");
         assert!(written.contains("shape=stencil("), "{written}");
-        for key in ["arrowWidth=", "arrowSize=", "size=", "jettyWidth=", "tabHeight=", "folderSymbol="] {
+        for key in ["arrowWidth=", "arrowSize=", "size=", "jettyWidth=", "tabHeight=", "folderSymbol=", "boundedLbl=", "darkOpacity="] {
             assert!(!written.contains(&format!(";{key}")), "no value of the figure: {written}");
         }
     }
@@ -2478,4 +2488,113 @@ fn a_rounded_outline_draw_io_draws_itself_keeps_its_rounding_by_name() {
     let doc = s.document().unwrap();
     let xml = saved(doc);
     assert_eq!(key_of(&xml, &cell_of(doc), "rounded"), None, "{}", style_of(&xml, &cell_of(doc)));
+}
+
+// ------------------------------------------------------------------------------------------------------------------------------------------------: the label of an outline that draw.io lays out in a part of it (public issue #65)
+
+/// A cube and a folder whose label draw.io lays out on the front, in the body and in the tab, mirrored and with the text on its side too.
+const BOUNDED: [&str; 8] = [
+    "shape=cube;boundedLbl=1;whiteSpace=wrap;html=1;",
+    "shape=cube;size=12.5;boundedLbl=1;flipH=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;",
+    "shape=cube;boundedLbl=1;flipV=1;rotation=30;whiteSpace=wrap;html=1;",
+    "shape=cube;boundedLbl=1;horizontal=0;whiteSpace=wrap;html=1;",
+    "shape=cube;size=500;boundedLbl=1;whiteSpace=wrap;html=1;",
+    "shape=folder;tabWidth=70;tabHeight=30;tabPosition=left;boundedLbl=1;whiteSpace=wrap;html=1;",
+    "shape=folder;tabWidth=70;tabHeight=30;tabPosition=left;boundedLbl=1;labelInHeader=1;whiteSpace=wrap;html=1;",
+    "shape=folder;tabWidth=70;tabHeight=30;rounded=1;boundedLbl=1;labelInHeader=1;flipH=1;whiteSpace=wrap;html=1;",
+];
+
+/// The place draw.io gives the label itself is not written as margins again: the cell says `boundedLbl` and the label's own margins, and the text block is where the first open put it
+/// after every save and reopen.
+#[test]
+fn a_label_draw_io_lays_out_in_a_part_of_its_shape_stays_there_through_saves_and_reopens() {
+    for style in BOUNDED {
+        let mut doc = reopen(&String::from_utf8(file_of(&lab("a", style, "Label", 100.0, 100.0, 120.0, 80.0))).unwrap());
+        let first = blocks_of(&doc);
+        assert_eq!(first.len(), 1, "{style}");
+        for round in 1..=3 {
+            let (xml, saved) = crate::drawio_save_shapes::save(&doc);
+            let id = cell_id(&doc, 0);
+            let written = style_of(&xml, &id);
+            assert_eq!(key_of(&xml, &id, "boundedLbl").as_deref(), Some("1"), "round {round}: {written}");
+            for side in ["spacingLeft", "spacingRight", "spacingTop", "spacingBottom"] {
+                assert_eq!(key_of(&xml, &id, side).as_deref(), Some("2"), "{style} round {round}: {side}: {written}");
+            }
+            assert!(saved.written.notes.iter().all(|n| n.class != "drawio_write_text_moved"), "{style} round {round}: {:?}", saved.written.notes);
+            doc = reopen(&xml);
+            assert_eq!(blocks_of(&doc), first, "{style} round {round}: the text block is where the first open put it");
+        }
+    }
+}
+
+/// A resize in DiaCraft keeps the label in its part, by the formulas of its block, and the save says no more than before.
+#[test]
+fn a_resized_cube_keeps_its_label_on_its_front() {
+    let (mut s, _dir, _) = opened("cube.drawio", &file_of(&lab("a", BOUNDED[0], "Label", 100.0, 100.0, 120.0, 80.0)));
+    let (id, page) = {
+        let doc = s.document().unwrap();
+        (named(doc)[0].id, doc.first_foreground_page().unwrap().id)
+    };
+    run(&mut s, "sheet.set_cell", json!({"id": id, "page": page, "cell": "Width", "formula": "3"}));
+    run(&mut s, "sheet.set_cell", json!({"id": id, "page": page, "cell": "Height", "formula": "2"}));
+    let doc = s.document().unwrap();
+    let shape = &named(doc)[0];
+    for (cell, want) in [("TxtWidth", 2.8), ("TxtHeight", 1.8), ("TxtPinX", 1.6), ("TxtPinY", 0.9)] {
+        close(number(shape, cell), want, cell);
+    }
+    let xml = saved(doc);
+    let cell = cell_of(doc);
+    assert_eq!(key_of(&xml, &cell, "shape").as_deref(), Some("cube"));
+    assert_eq!(margins_written(&xml, shape), vec![Some("2".to_owned()); 4], "{}", style_of(&xml, &cell));
+}
+
+/// A label moved in DiaCraft is written by what its place differs from draw.io's own, as margins that may be negative, so that draw.io shows it where it was moved; and an outline that is no longer the cube's says
+/// the whole place, since draw.io gives a stencil's label none.
+#[test]
+fn a_label_moved_off_the_front_of_a_cube_is_written_from_where_draw_io_lays_it_out() {
+    let edited = |cells: &[(&str, &str)]| {
+        let (mut s, dir, _) = opened("cube.drawio", &file_of(&lab("a", BOUNDED[0], "Label", 100.0, 100.0, 120.0, 80.0)));
+        let (id, page) = {
+            let doc = s.document().unwrap();
+            (named(doc)[0].id, doc.first_foreground_page().unwrap().id)
+        };
+        for (cell, formula) in cells {
+            run(&mut s, "sheet.set_cell", json!({"id": id, "page": page, "cell": cell, "formula": formula}));
+        }
+        let doc = s.document().unwrap();
+        let (xml, cell) = (saved(doc), cell_of(doc));
+        drop(dir);
+        (xml, cell)
+    };
+    let sides =
+        |xml: &str, cell: &str| ["spacingLeft", "spacingRight", "spacingTop", "spacingBottom"].map(|key| key_of(xml, cell, key).unwrap_or_default());
+    // The whole box: 20 px out of the front, to the left and up.
+    let (xml, cell) = edited(&[("TxtWidth", "Width"), ("TxtHeight", "Height"), ("TxtPinX", "Width*0.5"), ("TxtPinY", "Height*0.5")]);
+    assert_eq!(key_of(&xml, &cell, "boundedLbl").as_deref(), Some("1"), "{}", style_of(&xml, &cell));
+    assert_eq!(sides(&xml, &cell), ["-18", "2", "-18", "2"], "{}", style_of(&xml, &cell));
+    let back = reopen(&xml);
+    let shape = &named(&back)[0];
+    // Where the text begins is the block's side and its margin.
+    let left = number(shape, "TxtPinX") - number(shape, "TxtLocPinX") + number(shape, "LeftMargin");
+    close(left, 0.02, "the label begins 2 px from the left of the box again");
+    // An edited outline is a stencil: the front is said by margins alone.
+    let (xml, cell) = edited(&[("Geometry1.Y1", "Height*0.9")]);
+    let written = style_of(&xml, &cell);
+    assert!(written.contains("shape=stencil(") && !written.contains("boundedLbl"), "{written}");
+    assert_eq!(sides(&xml, &cell), ["22", "2", "22", "2"], "{written}");
+}
+
+/// A cube turned inside its box (UML's node) is written as its own outline, with its label said by margins where draw.io showed it.
+#[test]
+fn a_cube_turned_by_a_direction_has_its_label_on_its_turned_front_after_a_save() {
+    let style = "shape=cube;size=10;direction=south;boundedLbl=1;whiteSpace=wrap;html=1;";
+    let (s, _dir, _) = opened("node.drawio", &file_of(&lab("a", style, "Node", 100.0, 100.0, 120.0, 80.0)));
+    let doc = s.document().unwrap();
+    let id = format!("s{}", shapes(doc)[0].id);
+    let xml = saved(doc);
+    let written = style_of(&xml, &id);
+    assert!(written.contains("shape=stencil("), "{written}");
+    for (key, want) in [("spacingLeft", "2"), ("spacingRight", "12"), ("spacingTop", "12"), ("spacingBottom", "2")] {
+        assert_eq!(key_of(&xml, &id, key).as_deref(), Some(want), "{key}: {written}");
+    }
 }

@@ -89,6 +89,10 @@ keys! {
     Container = "container" => Ty::Flag(false),
     /// `curved`: a connector's route is a smooth curve (S-R28).
     Curved = "curved" => Ty::Flag(false),
+    /// `boundedLbl`: the label of a `cube` is laid out on its front, and that of a `folder` in its body.
+    BoundedLbl = "boundedLbl" => Ty::Flag(false),
+    /// `labelInHeader`: with `boundedLbl`, the label of a `folder` is laid out in its tab.
+    LabelInHeader = "labelInHeader" => Ty::Flag(false),
     /// `fixedSize`: `size` is in px, not a share (S-R11).
     FixedSize = "fixedSize" => Ty::Flag(false),
     /// `flipH`: the drawing is mirrored left to right (S-R20).

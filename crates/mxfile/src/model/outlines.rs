@@ -13,8 +13,10 @@
 //! A measure that draw.io keeps in px when the shape is resized (the jetties of a `module`, the tab of a `folder`) is a length in inches, not a share ([`Spot`], [`lengths`](super::lengths)).
 //! `note`, `card` and the cylinders turn theirs into shares of the box as it was read.
 //!
-//! The `cloud`, the `singleArrow`, the `doubleArrow`, the `curlyBracket`, the `module` and the `folder` are adapted from draw.io (Apache License 2.0), as [`CLOUD_CURVES`],
-//! [`single_arrow`], [`double_arrow`], [`curly_bracket`], [`module`] and [`folder`] say.
+//! The `cloud`, the `singleArrow`, the `doubleArrow`, the `curlyBracket`, the `module`, the `folder` and the `cube` are adapted from draw.io (Apache License 2.0), as
+//! [`CLOUD_CURVES`], [`single_arrow`], [`double_arrow`], [`curly_bracket`], [`module`], [`folder`] and [`cube`] say.
+//!
+//! Where draw.io lays a label out in a part of such a shape, [`label_inset`] says which, as lengths too.
 
 use std::sync::Arc;
 
@@ -57,6 +59,8 @@ pub(super) enum Family {
     Module,
     /// `folder`: a box with a tab on its top, [`folder`].
     Folder,
+    /// `cube`: a box seen from its front, its depth to the top left, [`cube`].
+    Cube,
     Line,
     PartialRect,
     Waypoint,
@@ -93,6 +97,7 @@ impl Family {
             Some("curlyBracket") => Family::CurlyBracket,
             Some("module") => Family::Module,
             Some("folder") => Family::Folder,
+            Some("cube") => Family::Cube,
             Some("line") => Family::Line,
             Some("partialRectangle") => Family::PartialRect,
             Some("waypoint") => Family::Waypoint,
@@ -126,6 +131,7 @@ impl Family {
             | Family::Cloud
             | Family::Module
             | Family::Folder
+            | Family::Cube
             | Family::Line
             | Family::Waypoint
             | Family::Stencil => None,
@@ -517,6 +523,7 @@ fn paths_of(family: Family, cx: &Ctx<'_>) -> Vec<Path> {
         Family::CurlyBracket => vec![curly_bracket(style)],
         Family::Module => module(style, &cx.sides()),
         Family::Folder => folder(style, &cx.sides()),
+        Family::Cube => cube(style, &cx.sides()),
     }
 }
 
@@ -573,6 +580,18 @@ const TAB: (f64, f64) = (60.0, 20.0);
 /// What a `folder`'s `arcSize` is when the style says nothing: a share of the shorter side (not a percentage, as a rectangle's is), or px with `absoluteArcSize`.
 const FOLDER_ARC: f64 = 0.1;
 
+/// A `folder`'s `arcSize`, at least nothing.
+fn folder_arc(style: &Style) -> f64 {
+    style.num(Key::ArcSize).filter(|n| n.is_finite()).map_or(FOLDER_ARC, |n| clamp_px(n).max(0.0))
+}
+
+/// The radius of the corners of a `folder`'s body in a frame of `w` by `h` with a tab `base` high, held to half the width and half the body.
+fn folder_corner(style: &Style, (w, h): (&Len, &Len), base: &Len) -> Len {
+    let size = folder_arc(style);
+    let corner = if style.flag(Key::AbsoluteArcSize) { Len::px(size) } else { w.times(size).min(&h.times(size)) };
+    corner.min(&w.times(0.5)).min(&h.minus(base).times(0.5))
+}
+
 /// The paths of a `folder` in a frame of `w` by `h`: the tab and the body in one section, and the triangle of `folderSymbol=triangle`, with no fill. The tab is `tabWidth` by
 /// `tabHeight` px at any size of the box, held in it as draw.io holds it: with room for a corner of the body at each end, rounded or not. `rounded=1` rounds the body's corners alone.
 ///
@@ -585,11 +604,9 @@ fn folder(style: &Style, (w, h): &(Len, Len)) -> Vec<Path> {
     let zero = &Len::ZERO;
     let held = |key: Key, default: f64, side: &Len| Len::px(px_of(style, key, default).max(0.0)).min(side);
     let base = held(Key::TabHeight, TAB.1, h);
-    let size = style.num(Key::ArcSize).filter(|n| n.is_finite()).map_or(FOLDER_ARC, |n| clamp_px(n).max(0.0));
-    let corner = if style.flag(Key::AbsoluteArcSize) { Len::px(size) } else { w.times(size).min(&h.times(size)) };
-    let corner = corner.min(&w.times(0.5)).min(&h.minus(&base).times(0.5));
+    let corner = folder_corner(style, (w, h), &base);
     let tab = held(Key::TabWidth, TAB.0, w).max(&corner).min(&w.minus(&corner));
-    let round = style.flag(Key::Rounded) && size > 0.0;
+    let round = style.flag(Key::Rounded) && folder_arc(style) > 0.0;
     let r = if round { corner } else { Len::ZERO };
     let (from, to) = if style.text(Key::TabPosition) == Some("left") { (r.clone(), tab) } else { (w.minus(&tab), w.minus(&r)) };
     let mut segs = through(&[(&from, &base), (&from, zero), (&to, zero), (&to, &base), (&from, &base)]);
@@ -621,6 +638,100 @@ fn folder(style: &Style, (w, h): &(Len, Len)) -> Vec<Path> {
         paths.push(Path::new(false, true, through(&[(&left, &foot), (&middle, &tip), (&right, &foot), (&left, &foot)])));
     }
     paths
+}
+
+/// What a `cube`'s `size` is when the style says nothing: its depth in px.
+const CUBE_SIZE: f64 = 20.0;
+
+/// The paths of a `cube` in a frame of `w` by `h`: its outline, whose depth of `size` px goes to the top left, and the three edges that meet at the front's corner, with no fill. The
+/// depth is held to the shorter side. draw.io shades the top and the left side by `darkOpacity` and `darkOpacity2`: a shape here has one fill, so they are kept for the save alone.
+///
+/// Adapted from draw.io's `CubeShape.prototype.paintVertexShape` (`src/main/webapp/js/grapheditor/Shapes.js`, Apache License 2.0, Copyright (c) 2006-2015, JGraph Holdings Ltd): the
+/// same points, as lengths in the box. See `NOTICE` and `docs/provenance.md`.
+fn cube(style: &Style, (w, h): &(Len, Len)) -> Vec<Path> {
+    let zero = &Len::ZERO;
+    let s = &Len::px(px_of(style, Key::Size, CUBE_SIZE).max(0.0)).min(w).min(h);
+    let outline = through(&[(zero, zero), (&w.minus(s), zero), (w, s), (w, h), (s, h), (zero, &h.minus(s)), (zero, zero)]);
+    let mut edges = through(&[(s, h), (s, s), (zero, zero)]);
+    edges.extend(through(&[(s, s), (w, s)]));
+    vec![Path::new(true, true, outline), Path::new(false, true, edges)]
+}
+
+/// How far in from each side of a shape's box its label is laid out, as lengths.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Inset {
+    pub(super) left: Len,
+    pub(super) top: Len,
+    pub(super) right: Len,
+    pub(super) bottom: Len,
+}
+
+impl Inset {
+    /// The sides turned by `direction` and mirrored by `flip`, as [`orient`] turns a point: the lengths already name the sides of the box ([`Ctx::sides`]).
+    fn oriented(self, direction: Direction, flip: (bool, bool)) -> Inset {
+        let Inset { left, top, right, bottom } = self;
+        let (left, top, right, bottom) = match direction {
+            Direction::East => (left, top, right, bottom),
+            Direction::South => (bottom, left, top, right),
+            Direction::West => (right, bottom, left, top),
+            Direction::North => (top, right, bottom, left),
+        };
+        let (left, right) = if flip.0 { (right, left) } else { (left, right) };
+        let (top, bottom) = if flip.1 { (bottom, top) } else { (top, bottom) };
+        Inset { left, top, right, bottom }
+    }
+
+    /// The width and the height of what is left of the box, at least nothing.
+    pub(super) fn size(&self) -> (Len, Len) {
+        let left = |side: &Len, a: &Len, b: &Len| side.minus(a).minus(b).max(&Len::ZERO);
+        (left(&Len::WIDTH, &self.left, &self.right), left(&Len::HEIGHT, &self.top, &self.bottom))
+    }
+
+    /// The middle of it in the model's own frame, `y` up from the bottom of the box.
+    pub(super) fn middle(&self) -> (Len, Len) {
+        let half = |side: &Len, from: &Len, to: &Len| side.plus(from).minus(to).times(0.5);
+        (half(&Len::WIDTH, &self.left, &self.right), half(&Len::HEIGHT, &self.bottom, &self.top))
+    }
+
+    /// The left, the top, the right and the bottom in a box of `w` by `h` inches.
+    pub(super) fn values(&self, w: f64, h: f64) -> [f64; 4] {
+        [&self.left, &self.top, &self.right, &self.bottom].map(|side| side.value(w, h))
+    }
+}
+
+/// What `tabWidth` and `tabHeight` count for in the place of a `folder`'s label when the style says nothing, in px: not what the tab is drawn with then ([`TAB`]).
+const LABEL_TAB: f64 = 15.0;
+
+/// Where draw.io lays out the label of a shape of `family`, turned and mirrored as [`paths`] turns the outline; `None` for the whole box. With `boundedLbl=1` the label of a `cube` is
+/// on its front, and that of a `folder` in its body, or in its tab with `labelInHeader=1`.
+///
+/// Adapted from draw.io's `CubeShape.prototype.getLabelMargins` and `FolderShape.prototype.getLabelMargins` (`src/main/webapp/js/grapheditor/Shapes.js`, Apache License 2.0, Copyright
+/// (c) 2006-2015, JGraph Holdings Ltd): the same margins, as lengths in the box, not rounded to a whole px. A folder turned a quarter has its label in its turned tab, where draw.io
+/// measures the tab along the other side of the box. See `NOTICE` and `docs/provenance.md`.
+pub(super) fn label_inset(family: Family, cx: &Ctx<'_>, flip: (bool, bool)) -> Option<Inset> {
+    let style = cx.style;
+    if !style.flag(Key::BoundedLbl) {
+        return None;
+    }
+    let (w, h) = &cx.sides();
+    let held = |key: Key, default: f64, side: &Len| Len::px(px_of(style, key, default).max(0.0)).min(side);
+    let none = Len::ZERO;
+    let inset = match family {
+        Family::Cube => Inset { left: held(Key::Size, CUBE_SIZE, w), top: held(Key::Size, CUBE_SIZE, h), right: none.clone(), bottom: none },
+        Family::Folder => {
+            let base = held(Key::TabHeight, LABEL_TAB, h);
+            if style.flag(Key::LabelInHeader) {
+                let rest = w.minus(&held(Key::TabWidth, LABEL_TAB, w));
+                let corner = if style.flag(Key::Rounded) { folder_corner(style, (w, h), &base) } else { none.clone() };
+                let (left, right) = if style.text(Key::TabPosition) == Some("left") { (corner, rest) } else { (rest, corner) };
+                Inset { left, top: none, right, bottom: h.minus(&base) }
+            } else {
+                Inset { left: none.clone(), top: base, right: none.clone(), bottom: none }
+            }
+        }
+        _ => return None,
+    };
+    Some(inset.oriented(cx.direction, flip))
 }
 
 /// What a `curlyBracket`'s `size` is when the style says nothing: the stem's share of the width from the left.

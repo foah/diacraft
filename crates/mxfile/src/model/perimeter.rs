@@ -1,7 +1,7 @@
 //! The perimeter of a shape: where the line from a shape's centre toward a point crosses its outline, and the frame a shape's own places are
 //! carried to the page through.
 //!
-//! **The outline is the shape's own** (the table): a box for the box-shaped, the stand-ins, the arrows, the curly bracket, the module and the folder (draw.io gives them no perimeter of their own), an ellipse for the ellipses (and a 6 px disc for a waypoint), and for the polygons
+//! **The outline is the shape's own** (the table): a box for the box-shaped, the stand-ins, the arrows, the curly bracket, the module, the folder and the cube (draw.io gives them no perimeter of their own), an ellipse for the ellipses (and a 6 px disc for a waypoint), and for the polygons
 //! and the cylinders and the document the first path the outline module builds for it, its arcs and curves flattened to sixteen steps each (a cloud by the perimeter its style names). It is measured in the shape's own box, in px from its
 //! top-left corner with y down, as the outline is built, and carried to the page by [`Xf`]: mirrored within the box (a flip of the shape's own, the outline of a group being mirrored when it is
 //! built) and then turned about the box's centre, as draw.io draws it (S-R20). A crossing is worked out in the box and carried out, so a turned or mirrored shape needs no special case.
@@ -91,8 +91,8 @@ pub(super) fn outline(family: Family, style: &Style, w: f64, h: f64, flip: (bool
         Family::Box | Family::Image | Family::Stencil | Family::Stand | Family::Swimlane | Family::Process | Family::PartialRect | Family::Line => {
             Outline::Rect
         }
-        // draw.io gives its arrows, its curly bracket, its module and its folder no perimeter of their own: a connector stops on the box.
-        Family::SingleArrow | Family::DoubleArrow | Family::CurlyBracket | Family::Module | Family::Folder => Outline::Rect,
+        // draw.io gives its arrows, its curly bracket, its module, its folder and its cube no perimeter of their own: a connector stops on the box.
+        Family::SingleArrow | Family::DoubleArrow | Family::CurlyBracket | Family::Module | Family::Folder | Family::Cube => Outline::Rect,
         Family::Ellipse | Family::DoubleEllipse => Outline::Ellipse { rx: w * 0.5, ry: h * 0.5 },
         Family::Waypoint => Outline::Ellipse { rx: WAYPOINT_RADIUS, ry: WAYPOINT_RADIUS },
         Family::Rhombus

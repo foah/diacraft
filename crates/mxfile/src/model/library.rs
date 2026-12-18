@@ -111,7 +111,7 @@ pub static VALUES_ROW: &str = "drawio_library_values";
 
 /// The shapes that keep values in [`VALUES_ROW`], and the keys of the style they keep, in the order a save writes them: a library's shapes by how their names begin (a text that
 /// ends with `.` or `_`), or one of the outlines draw.io draws itself by its whole name (public issue #65; a `cloud` has no parameter to keep).
-const KEPT_KEYS: [(&str, &[&str]); 8] = [
+const KEPT_KEYS: [(&str, &[&str]); 9] = [
     ("mxgraph.bpmn.", &["direction", "outline", "symbol", "bpmnShapeType", "taskMarker", "gwType"]),
     ("mxgraph.c4.", &["direction"]),
     (ANNOTATIONS, &["direction"]),
@@ -119,11 +119,13 @@ const KEPT_KEYS: [(&str, &[&str]); 8] = [
     ("doubleArrow", &["arrowWidth", "arrowSize"]),
     ("curlyBracket", &["size"]),
     ("module", &["jettyWidth", "jettyHeight"]),
-    ("folder", &["tabWidth", "tabHeight", "tabPosition", "folderSymbol", "rounded", "arcSize", "absoluteArcSize"]),
+    ("folder", &["tabWidth", "tabHeight", "tabPosition", "folderSymbol", "rounded", "arcSize", "absoluteArcSize", "boundedLbl", "labelInHeader"]),
+    ("cube", &["size", "boundedLbl", "darkOpacity", "darkOpacity2"]),
 ];
 
 /// The keys of [`KEPT_KEYS`] that hold a number: an outline's parameters.
-const NUMBER_KEYS: [&str; 8] = ["arrowWidth", "arrowSize", "size", "jettyWidth", "jettyHeight", "tabWidth", "tabHeight", "arcSize"];
+const NUMBER_KEYS: [&str; 10] =
+    ["arrowWidth", "arrowSize", "size", "jettyWidth", "jettyHeight", "tabWidth", "tabHeight", "arcSize", "darkOpacity", "darkOpacity2"];
 
 /// The most bytes of a kept value: far more than the longest of draw.io's words for these keys.
 const MOST_VALUE_BYTES: usize = 40;
@@ -176,6 +178,21 @@ pub fn values_of<'k>(shape: &str, kept: &'k str) -> impl Iterator<Item = (&'stat
 /// the figure it was opened as (public issue #65). `None` for a name with no `figure` row of an outline the reader draws, and for a box that is not finite. A drawing's file holds the
 /// kept text, so only the name's keys with values [`values_of`] allows reach the outline.
 pub fn figure_sections(shape: &str, kept: Option<&str>, width: f64, height: f64) -> Option<Vec<Arc<Section>>> {
+    let paths = of_figure(shape, kept, (width, height), |family, cx| outlines::paths(family, cx, (false, false)))?;
+    let (mut parsed, mut tally) = (HashMap::new(), Tally::new(Limits::default().max_model_bytes));
+    let size = Box2 { w: width, h: height, quarter: false };
+    outlines::sections(&mut Forms::new(&mut parsed, &mut tally), &paths, size, Marks::default()).ok()
+}
+
+/// How far in from the left, the top, the right and the bottom of its box of `width` by `height` inches, in inches, draw.io lays out the label of the shape [`figure_sections`] builds
+/// (the front of a `cube`, the body or the tab of a `folder`), before any flip: a save that writes the shape by its name says the place of the label from there. `None` for a figure
+/// whose label has the whole box, and where there is no figure.
+pub fn figure_label_inset(shape: &str, kept: Option<&str>, width: f64, height: f64) -> Option<[f64; 4]> {
+    of_figure(shape, kept, (width, height), |family, cx| outlines::label_inset(family, cx, (false, false)))?.map(|inset| inset.values(width, height))
+}
+
+/// What `made` makes of the family and the style of the figure named `shape` with the values `kept`, in a box of that size in inches that `direction` does not turn.
+fn of_figure<T>(shape: &str, kept: Option<&str>, (width, height): (f64, f64), made: impl Fn(Family, &Ctx<'_>) -> T) -> Option<T> {
     let row = find(shape, None).filter(|row| row.kind == Kind::Figure)?;
     let family = Family::of(Some(row.target));
     if family == Family::Stand || !(width.is_finite() && height.is_finite()) {
@@ -185,11 +202,7 @@ pub fn figure_sections(shape: &str, kept: Option<&str>, width: f64, height: f64)
     let limits = Limits::default();
     let mut reading = Reading::new(&limits);
     let style = StyleCache::new().resolve(Some(&text.join(";")), CellKind::Shape, &mut reading).ok()?;
-    let cx = Ctx { style: &style, w: width * PX_PER_IN, h: height * PX_PER_IN, direction: Direction::East, body_filled: false };
-    let paths = outlines::paths(family, &cx, (false, false));
-    let (mut parsed, mut tally) = (HashMap::new(), Tally::new(limits.max_model_bytes));
-    let size = Box2 { w: width, h: height, quarter: false };
-    outlines::sections(&mut Forms::new(&mut parsed, &mut tally), &paths, size, Marks::default()).ok()
+    Some(made(family, &Ctx { style: &style, w: width * PX_PER_IN, h: height * PX_PER_IN, direction: Direction::East, body_filled: false }))
 }
 
 /// Whether the corners of the outline the `figure` row of the shape name `shape` draws are rounded by the shape's `Rounding`, as draw.io rounds a polygon's by `rounded` and `arcSize`.
@@ -1000,7 +1013,7 @@ mod tests {
     #[test]
     fn an_outline_draw_io_draws_itself_has_a_figure_row_of_its_own_name() {
         let turned = |way: &'static str| move |key: &str| (key == "direction").then_some(way);
-        for name in ["cloud", "singleArrow", "doubleArrow", "curlyBracket", "module", "folder"] {
+        for name in ["cloud", "singleArrow", "doubleArrow", "curlyBracket", "module", "folder", "cube"] {
             assert_eq!(choose(name, None, |_| None).map(|r| (r.target, r.kind)), Some((name, Kind::Figure)), "{name}");
             assert_eq!(choose(name, None, turned("south")), None, "{name}: turned inside its box, it is no figure");
         }
@@ -1031,6 +1044,10 @@ mod tests {
         assert_eq!(
             kept("folder", "tabWidth=40;tabPosition=left;rounded=1;tabHeight=x"),
             [("tabWidth", "40"), ("tabPosition", "left"), ("rounded", "1")]
+        );
+        assert_eq!(
+            kept("cube", "size=10;boundedLbl=1;darkOpacity=0.05;darkOpacity2=a"),
+            [("size", "10"), ("boundedLbl", "1"), ("darkOpacity", "0.05")]
         );
         // A BPMN shape still keeps its words.
         assert_eq!(kept("mxgraph.bpmn.event", "outline=throwing;symbol=message"), [("outline", "throwing"), ("symbol", "message")]);

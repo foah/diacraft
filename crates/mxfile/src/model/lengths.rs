@@ -160,7 +160,7 @@ impl Len {
     }
 
     /// Its formula.
-    fn text(&self) -> String {
+    pub(super) fn text(&self) -> String {
         let list = |parts: &[Len]| parts.iter().map(Len::text).collect::<Vec<_>>().join(",");
         match self {
             Len::Flat(f) => f.text(),

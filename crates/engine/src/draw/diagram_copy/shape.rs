@@ -262,8 +262,10 @@ impl<'a, 'd> Mapper<'a, 'd> {
         let turned = if one_d || tied.is_some() { None } else { self.turned_node(node, &sheet, shape) };
         let node = turned.as_ref().unwrap_or(node);
         // A label cell's text is placed as a connector's: its box does not hold it as a shape's does.
+        let line_like = one_d || tied.is_some();
+        let bounds = if line_like { None } else { self.label_bounds(node, &sheet, shape) };
         let hidden = self.is_hidden(&sheet);
-        let label = text::label(reader, node, &props, one_d || tied.is_some(), &mut self.written, hidden);
+        let label = text::label(reader, node, &props, (line_like, bounds), &mut self.written, hidden);
         self.count_losses(&sheet, shape);
         if way == Some(edge::GroupWay::Line) {
             self.count("drawio_write_group_as_line", shape);
@@ -811,6 +813,28 @@ impl<'d> Mapper<'_, 'd> {
         let kept = user_text(self.reader, sheet, library::VALUES_ROW);
         !cut && library::figure_sections(name, kept.as_deref(), size.width, size.height)
             .is_some_and(|rebuilt| outline::is_figure(sections, &rebuilt, size))
+    }
+
+    /// How far in from the left, the right, the top and the bottom of its cell's box, in inches, draw.io lays out the label of a shape that is written as a figure with its label in a
+    /// part of it (the front of a cube), mirrored by the flips the cell is written with. `None` for every other shape.
+    fn label_bounds(&self, node: &Node, sheet: &SheetRef, shape: &Shape) -> Option<[f64; 4]> {
+        if shape.foreign.is_some() {
+            return None;
+        }
+        let reader = self.reader;
+        let (name, icon) = stand_in(reader, sheet)?;
+        let size = Size::new(self.n(sheet, "Width"), self.n(sheet, "Height"));
+        let kept = user_text(reader, sheet, library::VALUES_ROW);
+        let [left, top, right, bottom] = library::figure_label_inset(&name, kept.as_deref(), size.width.abs(), size.height.abs())?;
+        let (sections, cut) = outline::shown_for(reader, sheet, self.rows, self.is_hidden(sheet));
+        let icon = icon.as_ref().map(|(_, value)| value.as_str());
+        if !self.drawn_as_figure(sheet, shape, (&name, icon), None, (&sections, cut, size, self.n(sheet, "Rounding").max(0.0))) {
+            return None;
+        }
+        let (flip_x, flip_y) = node.flips(reader);
+        let (left, right) = if flip_x { (right, left) } else { (left, right) };
+        let (top, bottom) = if flip_y { (bottom, top) } else { (top, bottom) };
+        Some([left, right, top, bottom])
     }
 
     /// The keys of the outline of a shape that is no picture (M-OUT-GEO).
