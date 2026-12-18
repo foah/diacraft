@@ -2316,12 +2316,23 @@ fn a_uml_actor_opens_as_the_actor_and_is_saved_back_by_its_name() {
 /// The keys and values a save writes back beside a name.
 type Values = &'static [(&'static str, &'static str)];
 
-/// The four outlines draw.io draws itself that the reader draws as their own `Geometry`: the name, a style with values of its own, and the values a save writes back.
-const OWN_OUTLINES: [(&str, &str, Values); 4] = [
+/// The outlines draw.io draws itself that the reader draws as their own `Geometry`: the name, a style with values of its own, and the values a save writes back.
+const OWN_OUTLINES: [(&str, &str, Values); 7] = [
     ("cloud", "shape=cloud;whiteSpace=wrap;html=1;", &[]),
     ("singleArrow", "shape=singleArrow;arrowWidth=0.4;arrowSize=0.25;whiteSpace=wrap;html=1;", &[("arrowWidth", "0.4"), ("arrowSize", "0.25")]),
     ("doubleArrow", "shape=doubleArrow;arrowSize=0.3;whiteSpace=wrap;html=1;", &[("arrowSize", "0.3")]),
     ("curlyBracket", "shape=curlyBracket;size=0.25;whiteSpace=wrap;html=1;", &[("size", "0.25")]),
+    ("module", "shape=module;jettyWidth=24;jettyHeight=8.5;whiteSpace=wrap;html=1;", &[("jettyWidth", "24"), ("jettyHeight", "8.5")]),
+    (
+        "folder",
+        "shape=folder;tabWidth=40;tabHeight=14;tabPosition=left;whiteSpace=wrap;html=1;",
+        &[("tabWidth", "40"), ("tabHeight", "14"), ("tabPosition", "left")],
+    ),
+    (
+        "folder",
+        "shape=folder;tabHeight=14;folderSymbol=triangle;rounded=1;arcSize=0.2;whiteSpace=wrap;html=1;",
+        &[("tabHeight", "14"), ("folderSymbol", "triangle"), ("rounded", "1"), ("arcSize", "0.2")],
+    ),
 ];
 
 /// The `Geometry` sections of a shape's own sheet, in order.
@@ -2392,14 +2403,14 @@ fn an_outline_draw_io_draws_itself_with_an_edited_row_is_written_as_its_own_outl
             let doc = s.document().unwrap();
             (named(doc)[0].id, doc.first_foreground_page().unwrap().id)
         };
-        // The first row of each is a MoveTo, none of whose points is at 0.1 of the height from the top.
+        // The first row of each is a MoveTo, none of whose points is at 0.1 of the height from the top (the folders' is 14 px down the 80).
         run(&mut s, "sheet.set_cell", json!({"id": id, "page": page, "cell": "Geometry1.Y1", "formula": "Height*0.9"}));
         let doc = s.document().unwrap();
         let xml = saved(doc);
         let written = style_of(&xml, &cell_of(doc));
         assert!(!written.contains(&format!("shape={name}")), "{written}");
         assert!(written.contains("shape=stencil("), "{written}");
-        for key in ["arrowWidth=", "arrowSize=", "size="] {
+        for key in ["arrowWidth=", "arrowSize=", "size=", "jettyWidth=", "tabHeight=", "folderSymbol="] {
             assert!(!written.contains(&format!(";{key}")), "no value of the figure: {written}");
         }
     }
@@ -2450,6 +2461,18 @@ fn a_rounded_outline_draw_io_draws_itself_keeps_its_rounding_by_name() {
         assert_eq!(again.len(), 1, "{written}");
         assert!((number(&again[0], "Rounding") - before).abs() < 1e-9, "{written}");
     }
+    // A folder keeps its own `arcSize`, a share: its corners are rows, and no `Rounding` of the shape says it in px.
+    let (mut s, _dir, _) = opened("own.drawio", &file_of(&lab("a", "shape=folder;rounded=1;arcSize=0.2;", "", 100.0, 100.0, 120.0, 80.0)));
+    let written = style_of(&saved(s.document().unwrap()), &cell_of(s.document().unwrap()));
+    assert_eq!((written.matches("rounded=").count(), written.matches("arcSize=").count()), (1, 1), "{written}");
+    // A `Rounding` given to it in DiaCraft rounds its tab too, which draw.io's folder never does: it is written as its own outline.
+    let (id, page) = {
+        let doc = s.document().unwrap();
+        (named(doc)[0].id, doc.first_foreground_page().unwrap().id)
+    };
+    run(&mut s, "sheet.set_cell", json!({"id": id, "page": page, "cell": "Rounding", "formula": "0.05"}));
+    let written = style_of(&saved(s.document().unwrap()), &cell_of(s.document().unwrap()));
+    assert!(written.contains("shape=stencil(") && !written.contains("shape=folder"), "{written}");
     // Not rounded, it says nothing of it.
     let (s, _dir, _) = opened("own.drawio", &file_of(&lab("a", "shape=singleArrow;", "", 100.0, 100.0, 120.0, 80.0)));
     let doc = s.document().unwrap();

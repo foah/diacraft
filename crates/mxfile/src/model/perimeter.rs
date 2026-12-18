@@ -1,7 +1,7 @@
 //! The perimeter of a shape: where the line from a shape's centre toward a point crosses its outline, and the frame a shape's own places are
 //! carried to the page through.
 //!
-//! **The outline is the shape's own** (the table): a box for the box-shaped, the stand-ins, the arrows and the curly bracket (draw.io gives them no perimeter of their own), an ellipse for the ellipses (and a 6 px disc for a waypoint), and for the polygons
+//! **The outline is the shape's own** (the table): a box for the box-shaped, the stand-ins, the arrows, the curly bracket, the module and the folder (draw.io gives them no perimeter of their own), an ellipse for the ellipses (and a 6 px disc for a waypoint), and for the polygons
 //! and the cylinders and the document the first path the outline module builds for it, its arcs and curves flattened to sixteen steps each (a cloud by the perimeter its style names). It is measured in the shape's own box, in px from its
 //! top-left corner with y down, as the outline is built, and carried to the page by [`Xf`]: mirrored within the box (a flip of the shape's own, the outline of a group being mirrored when it is
 //! built) and then turned about the box's centre, as draw.io draws it (S-R20). A crossing is worked out in the box and carried out, so a turned or mirrored shape needs no special case.
@@ -9,8 +9,8 @@
 //! The nearest crossing on the ray wins. A deep notch can put the box centre outside the polygon. If the ray misses, use the nearest crossing behind the centre on the same line.
 
 use super::groups::turn;
-use super::outlines::{Ctx, Family, Seg, paths};
-use crate::geom::{Pt, clamp_px};
+use super::outlines::{Ctx, Family, Seg, Spot, paths};
+use crate::geom::{PX_PER_IN, Pt, clamp_px};
 use crate::style::{Key, Style};
 
 /// The steps an arc of an outline is flattened to.
@@ -91,8 +91,8 @@ pub(super) fn outline(family: Family, style: &Style, w: f64, h: f64, flip: (bool
         Family::Box | Family::Image | Family::Stencil | Family::Stand | Family::Swimlane | Family::Process | Family::PartialRect | Family::Line => {
             Outline::Rect
         }
-        // draw.io gives its arrows and its curly bracket no perimeter of their own: a connector stops on the box.
-        Family::SingleArrow | Family::DoubleArrow | Family::CurlyBracket => Outline::Rect,
+        // draw.io gives its arrows, its curly bracket, its module and its folder no perimeter of their own: a connector stops on the box.
+        Family::SingleArrow | Family::DoubleArrow | Family::CurlyBracket | Family::Module | Family::Folder => Outline::Rect,
         Family::Ellipse | Family::DoubleEllipse => Outline::Ellipse { rx: w * 0.5, ry: h * 0.5 },
         Family::Waypoint => Outline::Ellipse { rx: WAYPOINT_RADIUS, ry: WAYPOINT_RADIUS },
         Family::Rhombus
@@ -130,10 +130,14 @@ fn cubic_at(p0: (f64, f64), c1: (f64, f64), c2: (f64, f64), p3: (f64, f64), t: f
 }
 
 /// The corners of a path of the outline module, in px: its lines as they are, each arc flattened to [`ARC_STEPS`] points of the half ellipse that joins its two ends through `via`,
-/// and each cubic curve to [`ARC_STEPS`] of its points.
+/// and each cubic curve to [`ARC_STEPS`] of its points. A point of lengths is where it is in the box, and a corner's arc the two lines through its middle.
 fn polygon(segs: &[Seg], w: f64, h: f64) -> Outline {
     let mut points: Vec<Pt> = Vec::with_capacity(segs.len().saturating_add(2 * ARC_STEPS as usize));
     let mut pen = (0.0f64, 0.0f64);
+    let placed = |p: &Spot| {
+        let (x, y) = p.at(w / PX_PER_IN, h / PX_PER_IN);
+        Pt { x: x * PX_PER_IN, y: y * PX_PER_IN }
+    };
     for seg in segs {
         match *seg {
             Seg::Move(x, y) | Seg::Line(x, y) => {
@@ -159,6 +163,8 @@ fn polygon(segs: &[Seg], w: f64, h: f64) -> Outline {
                 }
                 pen = to;
             }
+            Seg::MoveAt(ref p) | Seg::LineAt(ref p) => points.push(placed(p)),
+            Seg::CornerAt { ref via, ref to } => points.extend([placed(via), placed(to)]),
             Seg::Ellipse(_) => {}
         }
     }

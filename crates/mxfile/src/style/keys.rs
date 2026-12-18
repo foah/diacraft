@@ -180,6 +180,14 @@ keys! {
     ArrowWidth = "arrowWidth" => Ty::Num(None),
     /// `arrowSize`: the head of a `singleArrow` or each head of a `doubleArrow`, a share of its width. No built-in value here: the outline gives it.
     ArrowSize = "arrowSize" => Ty::Num(None),
+    /// `jettyWidth`: how wide a `module`'s jetties are, in px. No built-in value here: the outline gives it.
+    JettyWidth = "jettyWidth" => Ty::Num(None),
+    /// `jettyHeight`: how high a `module`'s jetties are, in px. No built-in value here: the outline gives it.
+    JettyHeight = "jettyHeight" => Ty::Num(None),
+    /// `tabWidth`: how wide a `folder`'s tab is, in px. No built-in value here: the outline gives it.
+    TabWidth = "tabWidth" => Ty::Num(None),
+    /// `tabHeight`: how high a `folder`'s tab is, in px. No built-in value here: the outline gives it.
+    TabHeight = "tabHeight" => Ty::Num(None),
     /// `startSize`: a connector's start mark (S-R29, 6 px) or a swimlane's header (S-R9, 40 px). No built-in value: it depends on the cell.
     StartSize = "startSize" => Ty::Num(None),
     /// `endSize`: a connector's end mark in px (S-R29, 6 by default).
@@ -236,6 +244,10 @@ keys! {
     Elbow = "elbow" => Ty::OneOf(ELBOW),
     /// `shape`: the drawing's name, or `stencil(...)` (S-R10, S-R14).
     Shape = "shape" => Ty::Text,
+    /// `tabPosition`: `left` puts a `folder`'s tab at the left; any other word at the right.
+    TabPosition = "tabPosition" => Ty::Text,
+    /// `folderSymbol`: `triangle` draws one in a `folder`'s body; any other word draws nothing.
+    FolderSymbol = "folderSymbol" => Ty::Text,
     /// `edgeStyle`: how a connector's route is made (S-R28).
     EdgeStyle = "edgeStyle" => Ty::Text,
     /// `perimeter`: how connectors meet the outline (S-R7).

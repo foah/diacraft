@@ -10,6 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use diacraft_doc::{CellAddr, Connect, Member, RowKey, SectionKey, Shape, ShapeRef, ShapeType, SheetRef};
+use diacraft_geom::GeomRow;
 use diacraft_geom::kurbo::{Rect, Size};
 use diacraft_mxfile::library;
 use diacraft_mxfile::write::{Cell, Shape as Kind, number, share};
@@ -796,10 +797,12 @@ impl<'d> Mapper<'_, 'd> {
         shape: &Shape,
         (name, icon): (&str, Option<&str>),
         named: Option<&[(&'static str, String)]>,
-        (sections, cut, size): (&[Section], bool, Size),
+        (sections, cut, size, rounding): (&[Section], bool, Size, f64),
     ) -> bool {
         let Some(row) = library::find(name, icon).filter(|row| row.kind == library::Kind::Figure) else { return false };
-        if shape.master.is_some() {
+        // A `Rounding` given to a figure with straight corners that draw.io does not round so (a folder's tab) is an edit of its outline.
+        let straight = || sections.iter().any(|section| section.rows.iter().any(|row| matches!(row, GeomRow::LineTo { .. })));
+        if shape.master.is_some() || rounding > 0.0 && !library::figure_takes_rounding(name) && straight() {
             return false;
         }
         if named.is_some_and(|keys| keys.iter().any(|(key, _)| *key == row.target)) {
@@ -827,7 +830,7 @@ impl<'d> Mapper<'_, 'd> {
         if let Some((name, icon)) = stand_in(reader, sheet) {
             // So does one drawn as a figure, while its outline is still the figure's: the outline's own key would draw over the library shape's, so it is not written.
             let icon_value = icon.as_ref().map(|(_, value)| value.as_str());
-            let figure_drawn = self.drawn_as_figure(sheet, shape, (&name, icon_value), named.as_deref(), (sections, cut, size));
+            let figure_drawn = self.drawn_as_figure(sheet, shape, (&name, icon_value), named.as_deref(), (sections, cut, size, rounding));
             // A figure made the box is an edit of its outline, not the stand-in box it never was.
             let figure_name = library::find(&name, icon_value).is_some_and(|row| row.kind == library::Kind::Figure);
             // A stand-in has no master: one that was drawn as a master and no longer is (an edit, a Replace Shape) is written by its outline.
@@ -850,7 +853,7 @@ impl<'d> Mapper<'_, 'd> {
                 }
                 if !master_drawn && !figure_drawn {
                     style.extend(named.into_iter().flatten().filter(|(k, v)| !(*k == "rounded" && v == "0")));
-                } else if figure_drawn && rounding > 0.0 {
+                } else if figure_drawn && rounding > 0.0 && library::figure_takes_rounding(&name) {
                     // A figure's corners are rounded as draw.io rounds a polygon's: by half its `arcSize` in px.
                     style.push(("rounded", "1".to_owned()));
                     style.push(("arcSize", number(rounding * 2.0 * PX)));

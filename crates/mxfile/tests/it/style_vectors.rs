@@ -919,7 +919,7 @@ mod style_strings {
         }
         // Beyond the table: the effects the model task counts, the stencil icons that M-KEEP keeps, the direction of a label's paragraphs (S-R40), the aspect that
         // `LockAspect` is written as (S-R21), the border that makes a connector's label cell a box (the owner's ruling of 2026-12-10) and the parameters of draw.io's arrows,
-        // which the outline table draws (issue #65).
+        // module and folder, which the outline table draws (issue #65).
         let extra: Vec<&str> = names.iter().copied().filter(|n| !table.contains(n)).collect();
         assert_eq!(
             extra,
@@ -928,17 +928,23 @@ mod style_strings {
                 "arrowWidth",
                 "aspect",
                 "comic",
+                "folderSymbol",
                 "glass",
                 "grIcon",
+                "jettyHeight",
+                "jettyWidth",
                 "labelBorderColor",
                 "prIcon",
                 "resIcon",
                 "rough",
                 "sketch",
+                "tabHeight",
+                "tabPosition",
+                "tabWidth",
                 "textDirection"
             ]
         );
-        assert_eq!(Key::ALL.len(), 89 + 12);
+        assert_eq!(Key::ALL.len(), 89 + 18);
         for name in ["", "Html", "fillcolor", "fillColor ", "pointerEvents", "jettySize", "libavoidRouting", "childLayout", "fontSource"] {
             assert!(Key::from_name(name).is_none(), "{name:?}");
         }

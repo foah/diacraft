@@ -10,15 +10,20 @@
 //! A path is closed by ending on its first point: no row closes a path. Rows are numbered from 1 and the sections from 0, as VSDX files number them. A cubic curve (the `cloud`) is a
 //! `RelCubBezTo` row, whose points are plain shares of the box, so that a resize stretches it as it does the formulas.
 //!
-//! The `cloud`, the `singleArrow`, the `doubleArrow` and the `curlyBracket` are adapted from draw.io (Apache License 2.0), as [`CLOUD_CURVES`], [`single_arrow`],
-//! [`double_arrow`] and [`curly_bracket`] say.
+//! A measure that draw.io keeps in px when the shape is resized (the jetties of a `module`, the tab of a `folder`) is a length in inches, not a share ([`Spot`], [`lengths`](super::lengths)).
+//! `note`, `card` and the cylinders turn theirs into shares of the box as it was read.
+//!
+//! The `cloud`, the `singleArrow`, the `doubleArrow`, the `curlyBracket`, the `module` and the `folder` are adapted from draw.io (Apache License 2.0), as [`CLOUD_CURVES`],
+//! [`single_arrow`], [`double_arrow`], [`curly_bracket`], [`module`] and [`folder`] say.
 
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, Section};
 
 use super::kit::{self, Forms, plain, put, row};
+use super::lengths::Len;
 use crate::error::DrawioError;
+use crate::geom::clamp_px;
 use crate::style::{Corners, Direction, Key, Radius, Style};
 
 /// What a shape's name says it is (the table): the outline it gets.
@@ -48,6 +53,10 @@ pub(super) enum Family {
     DoubleArrow,
     /// `curlyBracket`: an open line with its point at the middle of its left side, never filled, [`curly_bracket`].
     CurlyBracket,
+    /// `module`: a box with two jetties on its left side, [`module`].
+    Module,
+    /// `folder`: a box with a tab on its top, [`folder`].
+    Folder,
     Line,
     PartialRect,
     Waypoint,
@@ -82,6 +91,8 @@ impl Family {
             Some("singleArrow") => Family::SingleArrow,
             Some("doubleArrow") => Family::DoubleArrow,
             Some("curlyBracket") => Family::CurlyBracket,
+            Some("module") => Family::Module,
+            Some("folder") => Family::Folder,
             Some("line") => Family::Line,
             Some("partialRectangle") => Family::PartialRect,
             Some("waypoint") => Family::Waypoint,
@@ -108,8 +119,16 @@ impl Family {
             | Family::SingleArrow
             | Family::DoubleArrow
             | Family::CurlyBracket => Some(Corners::Polygon),
-            // A stencil draws its own corners; draw.io rounds none of them for `rounded=1`.
-            Family::Ellipse | Family::DoubleEllipse | Family::Cylinder | Family::Cloud | Family::Line | Family::Waypoint | Family::Stencil => None,
+            // A stencil draws its own corners; draw.io rounds none of them for `rounded=1`. A folder's are rows of its body, since its tab has none.
+            Family::Ellipse
+            | Family::DoubleEllipse
+            | Family::Cylinder
+            | Family::Cloud
+            | Family::Module
+            | Family::Folder
+            | Family::Line
+            | Family::Waypoint
+            | Family::Stencil => None,
         }
     }
 }
@@ -129,8 +148,38 @@ type Share = (f64, f64);
 /// A line from a point to a point.
 type Line = (Share, Share);
 
-/// A piece of a path, in shares of the frame, y down.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// A point whose coordinates are lengths from the frame's top-left corner, y down.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Spot {
+    x: Len,
+    y: Len,
+}
+
+impl Spot {
+    fn new(x: &Len, y: &Len) -> Spot {
+        Spot { x: x.clone(), y: y.clone() }
+    }
+
+    /// Where it is in a box of `w` by `h` inches.
+    pub(super) fn at(&self, w: f64, h: f64) -> (f64, f64) {
+        (self.x.value(w, h), self.y.value(w, h))
+    }
+
+    /// The point turned by `direction` and mirrored by `flip`, as [`orient`] turns a share: the lengths already name the sides of the box ([`Ctx::sides`]).
+    fn oriented(&self, direction: Direction, flip: (bool, bool)) -> Spot {
+        let (u, v) = (&self.x, &self.y);
+        let (x, y) = match direction {
+            Direction::East => (u.clone(), v.clone()),
+            Direction::South => (Len::WIDTH.minus(v), u.clone()),
+            Direction::West => (Len::WIDTH.minus(u), Len::HEIGHT.minus(v)),
+            Direction::North => (v.clone(), Len::HEIGHT.minus(u)),
+        };
+        Spot { x: if flip.0 { Len::WIDTH.minus(&x) } else { x }, y: if flip.1 { Len::HEIGHT.minus(&y) } else { y } }
+    }
+}
+
+/// A piece of a path, in shares of the frame, y down, or in lengths from its top-left corner (the pieces of a [`Spot`]).
+#[derive(Clone, Debug, PartialEq)]
 pub(super) enum Seg {
     Move(f64, f64),
     Line(f64, f64),
@@ -147,6 +196,13 @@ pub(super) enum Seg {
         c1: (f64, f64),
         c2: (f64, f64),
         to: (f64, f64),
+    },
+    MoveAt(Spot),
+    LineAt(Spot),
+    /// An arc of a circle from the pen to `to` through `via`: a rounded corner, whose radius is a length.
+    CornerAt {
+        via: Spot,
+        to: Spot,
     },
 }
 
@@ -295,6 +351,11 @@ impl Ctx<'_> {
     /// The box the shape is built in: the box, with its sides swapped for a quarter turn.
     fn frame(&self) -> (f64, f64) {
         if self.quarter() { (self.h, self.w) } else { (self.w, self.h) }
+    }
+
+    /// The width and the height of the box the shape is built in, as lengths of the sides of the shape's own.
+    fn sides(&self) -> (Len, Len) {
+        if self.quarter() { (Len::HEIGHT, Len::WIDTH) } else { (Len::WIDTH, Len::HEIGHT) }
     }
 }
 
@@ -454,7 +515,112 @@ fn paths_of(family: Family, cx: &Ctx<'_>) -> Vec<Path> {
         Family::SingleArrow => vec![Path::polygon(&single_arrow(style))],
         Family::DoubleArrow => vec![Path::polygon(&double_arrow(style))],
         Family::CurlyBracket => vec![curly_bracket(style)],
+        Family::Module => module(style, &cx.sides()),
+        Family::Folder => folder(style, &cx.sides()),
     }
+}
+
+/// A measure in px that the key `key` of a shape gives: the style's number, or `default` when it gives none or no finite number.
+fn px_of(style: &Style, key: Key, default: f64) -> f64 {
+    clamp_px(style.num(key).filter(|n| n.is_finite()).unwrap_or(default))
+}
+
+/// Lines through `points`.
+fn through(points: &[(&Len, &Len)]) -> Vec<Seg> {
+    points.iter().enumerate().map(|(i, (x, y))| if i == 0 { Seg::MoveAt(Spot::new(x, y)) } else { Seg::LineAt(Spot::new(x, y)) }).collect()
+}
+
+/// What a `module`'s `jettyWidth` and `jettyHeight` are when the style says nothing, in px.
+const JETTY: (f64, f64) = (20.0, 10.0);
+
+/// The paths of a `module` in a frame of `w` by `h`: its body, half a jetty in from the left side, with the outer halves of its two jetties; and the inner halves, with no fill. The
+/// jetties are `jettyWidth` by `jettyHeight` px at any size of the box. As in draw.io, their height is held in a box too low for them and their width is not held.
+///
+/// Adapted from draw.io's `ModuleShape.prototype.redrawPath` (`src/main/webapp/js/grapheditor/Shapes.js`, Apache License 2.0, Copyright (c) 2006-2015, JGraph Holdings Ltd): the same
+/// points, as lengths in the box. See `NOTICE` and `docs/provenance.md`.
+fn module(style: &Style, (w, h): &(Len, Len)) -> Vec<Path> {
+    let width = px_of(style, Key::JettyWidth, JETTY.0);
+    let (x0, x1) = (Len::px(width / 2.0), Len::px(width));
+    let dy = Len::px(px_of(style, Key::JettyHeight, JETTY.1));
+    let low = h.minus(&dy);
+    let top = dy.min(&low);
+    let second = top.plus(&dy.times(2.0)).min(&low);
+    let (top_end, second_end) = (top.plus(&dy), second.plus(&dy));
+    let zero = &Len::ZERO;
+    let body = through(&[
+        (&x0, zero),
+        (w, zero),
+        (w, h),
+        (&x0, h),
+        (&x0, &second_end),
+        (zero, &second_end),
+        (zero, &second),
+        (&x0, &second),
+        (&x0, &top_end),
+        (zero, &top_end),
+        (zero, &top),
+        (&x0, &top),
+        (&x0, zero),
+    ]);
+    let mut inner = through(&[(&x0, &top), (&x1, &top), (&x1, &top_end), (&x0, &top_end)]);
+    inner.extend(through(&[(&x0, &second), (&x1, &second), (&x1, &second_end), (&x0, &second_end)]));
+    vec![Path::new(true, true, body), Path::new(false, true, inner)]
+}
+
+/// What a `folder`'s `tabWidth` and `tabHeight` are when the style says nothing, in px.
+const TAB: (f64, f64) = (60.0, 20.0);
+
+/// What a `folder`'s `arcSize` is when the style says nothing: a share of the shorter side (not a percentage, as a rectangle's is), or px with `absoluteArcSize`.
+const FOLDER_ARC: f64 = 0.1;
+
+/// The paths of a `folder` in a frame of `w` by `h`: the tab and the body in one section, and the triangle of `folderSymbol=triangle`, with no fill. The tab is `tabWidth` by
+/// `tabHeight` px at any size of the box, held in it as draw.io holds it: with room for a corner of the body at each end, rounded or not. `rounded=1` rounds the body's corners alone.
+///
+/// The rows are the same at every size of the box: only the style says whether a corner is an arc.
+///
+/// Adapted from draw.io's `FolderShape.prototype.paintVertexShape` (`src/main/webapp/js/grapheditor/Shapes.js`, Apache License 2.0, Copyright (c) 2006-2015, JGraph Holdings Ltd): the
+/// same points, as lengths in the box. draw.io leaves the tab open along the body's top, whose line is drawn there; here it is closed, so that each of the two is a ring of the fill. See
+/// `NOTICE` and `docs/provenance.md`.
+fn folder(style: &Style, (w, h): &(Len, Len)) -> Vec<Path> {
+    let zero = &Len::ZERO;
+    let held = |key: Key, default: f64, side: &Len| Len::px(px_of(style, key, default).max(0.0)).min(side);
+    let base = held(Key::TabHeight, TAB.1, h);
+    let size = style.num(Key::ArcSize).filter(|n| n.is_finite()).map_or(FOLDER_ARC, |n| clamp_px(n).max(0.0));
+    let corner = if style.flag(Key::AbsoluteArcSize) { Len::px(size) } else { w.times(size).min(&h.times(size)) };
+    let corner = corner.min(&w.times(0.5)).min(&h.minus(&base).times(0.5));
+    let tab = held(Key::TabWidth, TAB.0, w).max(&corner).min(&w.minus(&corner));
+    let round = style.flag(Key::Rounded) && size > 0.0;
+    let r = if round { corner } else { Len::ZERO };
+    let (from, to) = if style.text(Key::TabPosition) == Some("left") { (r.clone(), tab) } else { (w.minus(&tab), w.minus(&r)) };
+    let mut segs = through(&[(&from, &base), (&from, zero), (&to, zero), (&to, &base), (&from, &base)]);
+    if round {
+        // The middle of a corner's arc is this much of its radius in from each side.
+        let off = r.times(1.0 - std::f64::consts::FRAC_1_SQRT_2);
+        let (right, bottom, top) = (w.minus(&r), h.minus(&r), base.plus(&r));
+        let (far, deep, near) = (w.minus(&off), h.minus(&off), base.plus(&off));
+        let arc = |via: (&Len, &Len), to: (&Len, &Len)| Seg::CornerAt { via: Spot::new(via.0, via.1), to: Spot::new(to.0, to.1) };
+        let line = |x: &Len, y: &Len| Seg::LineAt(Spot::new(x, y));
+        segs.extend([
+            Seg::MoveAt(Spot::new(zero, &top)),
+            arc((&off, &near), (&r, &base)),
+            line(&right, &base),
+            arc((&far, &near), (w, &top)),
+            line(w, &bottom),
+            arc((&far, &deep), (&right, h)),
+            line(&r, h),
+            arc((&off, &deep), (zero, &bottom)),
+            line(zero, &top),
+        ]);
+    } else {
+        segs.extend(through(&[(zero, &base), (w, &base), (w, h), (zero, h), (zero, &base)]));
+    }
+    let mut paths = vec![Path::new(true, true, segs)];
+    if style.text(Key::FolderSymbol) == Some("triangle") {
+        let [left, middle, right] = [30.0, 20.0, 10.0].map(|px| w.minus(&Len::px(px)));
+        let (foot, tip) = (base.plus(&Len::px(20.0)), base.plus(&Len::px(10.0)));
+        paths.push(Path::new(false, true, through(&[(&left, &foot), (&middle, &tip), (&right, &foot), (&left, &foot)])));
+    }
+    paths
 }
 
 /// What a `curlyBracket`'s `size` is when the style says nothing: the stem's share of the width from the left.
@@ -569,8 +735,11 @@ pub(super) fn paths(family: Family, cx: &Ctx<'_>, flip: (bool, bool)) -> Vec<Pat
                 Seg::Cubic { c1, c2, to } => {
                     Seg::Cubic { c1: orient(c1, cx.direction, flip), c2: orient(c2, cx.direction, flip), to: orient(to, cx.direction, flip) }
                 }
+                Seg::MoveAt(ref p) => Seg::MoveAt(p.oriented(cx.direction, flip)),
+                Seg::LineAt(ref p) => Seg::LineAt(p.oriented(cx.direction, flip)),
+                Seg::CornerAt { ref via, ref to } => Seg::CornerAt { via: via.oriented(cx.direction, flip), to: to.oriented(cx.direction, flip) },
                 // A disc and an ellipse are the same turned and mirrored.
-                ellipse @ Seg::Ellipse(_) => ellipse,
+                Seg::Ellipse(disc) => Seg::Ellipse(disc),
             };
         }
     }
@@ -647,6 +816,9 @@ fn seg_row(forms: &mut Forms<'_>, ix: u32, seg: &Seg, b: Box2) -> Result<Arc<dia
     let at = |forms: &mut Forms<'_>, (x, y): (f64, f64)| -> Result<_, DrawioError> {
         Ok((forms.share("Width", x, b.w)?, forms.share("Height", 1.0 - y, b.h)?))
     };
+    let spot = |forms: &mut Forms<'_>, p: &Spot| -> Result<_, DrawioError> {
+        Ok((p.x.cell(forms, b.w, b.h)?, Len::HEIGHT.minus(&p.y).cell(forms, b.w, b.h)?))
+    };
     match *seg {
         Seg::Move(x, y) | Seg::Line(x, y) => {
             let (cx, cy) = at(forms, (x, y))?;
@@ -657,6 +829,16 @@ fn seg_row(forms: &mut Forms<'_>, ix: u32, seg: &Seg, b: Box2) -> Result<Arc<dia
             let (a, bb) = at(forms, via)?;
             let d = ratio(forms, rx, ry, b)?;
             Ok(row(ix, Some("EllipticalArcTo"), vec![("X", x), ("Y", y), ("A", a), ("B", bb), ("C", plain(0.0)), ("D", d)]))
+        }
+        Seg::MoveAt(ref p) | Seg::LineAt(ref p) => {
+            let (x, y) = spot(forms, p)?;
+            Ok(row(ix, Some(if matches!(seg, Seg::MoveAt(_)) { "MoveTo" } else { "LineTo" }), vec![("X", x), ("Y", y)]))
+        }
+        Seg::CornerAt { ref via, ref to } => {
+            let (x, y) = spot(forms, to)?;
+            let (a, bb) = spot(forms, via)?;
+            // A circle's axes are as long as each other in any box.
+            Ok(row(ix, Some("EllipticalArcTo"), vec![("X", x), ("Y", y), ("A", a), ("B", bb), ("C", plain(0.0)), ("D", plain(1.0))]))
         }
         Seg::Ellipse(disc) => ellipse_row(forms, ix, disc, b),
         Seg::Cubic { c1, c2, to } => {

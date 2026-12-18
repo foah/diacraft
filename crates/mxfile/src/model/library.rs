@@ -22,7 +22,7 @@
 //! drawn as a master, only the file's own value where several would have chosen its row (an intermediate event's `outline`, the `symbol` of the older gateway form), which a save
 //! writes with the row's other values ([`Row::kept_values`], [`Row::written_from`]).
 //!
-//! **An outline draw.io draws itself** (`cloud`, `singleArrow`, `doubleArrow`, `curlyBracket`; public issue #65) has a `figure` row of its own name: it keeps its name, and in
+//! **An outline draw.io draws itself** (`cloud`, `singleArrow`, `doubleArrow`, `curlyBracket`, `module`, `folder`; public issue #65) has a `figure` row of its own name: it keeps its name, and in
 //! [`VALUES_ROW`] the numbers that drew it ([`box_values`]). A save writes it back by its name while its outline is still the one [`figure_sections`] builds from them.
 
 use std::collections::HashMap;
@@ -111,17 +111,19 @@ pub static VALUES_ROW: &str = "drawio_library_values";
 
 /// The shapes that keep values in [`VALUES_ROW`], and the keys of the style they keep, in the order a save writes them: a library's shapes by how their names begin (a text that
 /// ends with `.` or `_`), or one of the outlines draw.io draws itself by its whole name (public issue #65; a `cloud` has no parameter to keep).
-const KEPT_KEYS: [(&str, &[&str]); 6] = [
+const KEPT_KEYS: [(&str, &[&str]); 8] = [
     ("mxgraph.bpmn.", &["direction", "outline", "symbol", "bpmnShapeType", "taskMarker", "gwType"]),
     ("mxgraph.c4.", &["direction"]),
     (ANNOTATIONS, &["direction"]),
     ("singleArrow", &["arrowWidth", "arrowSize"]),
     ("doubleArrow", &["arrowWidth", "arrowSize"]),
     ("curlyBracket", &["size"]),
+    ("module", &["jettyWidth", "jettyHeight"]),
+    ("folder", &["tabWidth", "tabHeight", "tabPosition", "folderSymbol", "rounded", "arcSize", "absoluteArcSize"]),
 ];
 
 /// The keys of [`KEPT_KEYS`] that hold a number: an outline's parameters.
-const NUMBER_KEYS: [&str; 3] = ["arrowWidth", "arrowSize", "size"];
+const NUMBER_KEYS: [&str; 8] = ["arrowWidth", "arrowSize", "size", "jettyWidth", "jettyHeight", "tabWidth", "tabHeight", "arcSize"];
 
 /// The most bytes of a kept value: far more than the longest of draw.io's words for these keys.
 const MOST_VALUE_BYTES: usize = 40;
@@ -188,6 +190,12 @@ pub fn figure_sections(shape: &str, kept: Option<&str>, width: f64, height: f64)
     let (mut parsed, mut tally) = (HashMap::new(), Tally::new(limits.max_model_bytes));
     let size = Box2 { w: width, h: height, quarter: false };
     outlines::sections(&mut Forms::new(&mut parsed, &mut tally), &paths, size, Marks::default()).ok()
+}
+
+/// Whether the corners of the outline the `figure` row of the shape name `shape` draws are rounded by the shape's `Rounding`, as draw.io rounds a polygon's by `rounded` and `arcSize`.
+/// A `folder` is not: draw.io rounds its body alone, which its rows do. `false` for a name with no such row.
+pub fn figure_takes_rounding(shape: &str) -> bool {
+    find(shape, None).is_some_and(|row| row.kind == Kind::Figure && Family::of(Some(row.target)).corners().is_some())
 }
 
 /// What a row of the table draws.
@@ -992,7 +1000,7 @@ mod tests {
     #[test]
     fn an_outline_draw_io_draws_itself_has_a_figure_row_of_its_own_name() {
         let turned = |way: &'static str| move |key: &str| (key == "direction").then_some(way);
-        for name in ["cloud", "singleArrow", "doubleArrow", "curlyBracket"] {
+        for name in ["cloud", "singleArrow", "doubleArrow", "curlyBracket", "module", "folder"] {
             assert_eq!(choose(name, None, |_| None).map(|r| (r.target, r.kind)), Some((name, Kind::Figure)), "{name}");
             assert_eq!(choose(name, None, turned("south")), None, "{name}: turned inside its box, it is no figure");
         }
@@ -1019,6 +1027,11 @@ mod tests {
         for bad in ["size=", "size=0x10", "size=NaN", "size=1 ", "size=Infinity"] {
             assert_eq!(kept("curlyBracket", bad), [], "{bad:?}");
         }
+        assert_eq!(kept("module", "jettyWidth=8;jettyHeight=4px"), [("jettyWidth", "8")]);
+        assert_eq!(
+            kept("folder", "tabWidth=40;tabPosition=left;rounded=1;tabHeight=x"),
+            [("tabWidth", "40"), ("tabPosition", "left"), ("rounded", "1")]
+        );
         // A BPMN shape still keeps its words.
         assert_eq!(kept("mxgraph.bpmn.event", "outline=throwing;symbol=message"), [("outline", "throwing"), ("symbol", "message")]);
     }

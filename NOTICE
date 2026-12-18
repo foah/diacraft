@@ -181,12 +181,12 @@ with its strokes and dashes drawn as their outlines and the light grey #eeeeee d
 generated stencil nor its pictures, nor the Kubernetes logo. Kubernetes is a registered trademark of The Linux Foundation; DiaCraft is not affiliated
 with or endorsed by The Linux Foundation.
 
-draw.io's outlines. The outlines of the `cloud`, `singleArrow`, `doubleArrow` and `curlyBracket` shapes that the draw.io reader draws
-(crates/mxfile/src/model/outlines.rs, `CLOUD_CURVES`, `single_arrow`, `double_arrow` and `curly_bracket`, and the numbers their tests hold,
+draw.io's outlines. The outlines of the `cloud`, `singleArrow`, `doubleArrow`, `curlyBracket`, `module` and `folder` shapes that the draw.io reader draws
+(crates/mxfile/src/model/outlines.rs, `CLOUD_CURVES`, `single_arrow`, `double_arrow`, `curly_bracket`, `module` and `folder`, and the numbers their tests hold,
 crates/mxfile/tests/it/mapping_vectors.rs) are adapted from draw.io (https://github.com/jgraph/drawio, commit 2b09b3e228467cb4b74c2318ad364d5542ec76fb): the
-cloud from src/main/webapp/mxgraph/src/shape/mxCloud.js, Copyright (c) 2006-2015, JGraph Holdings Ltd, Copyright (c) 2006-2015, draw.io AG, and the arrows and
-the bracket from src/main/webapp/js/grapheditor/Shapes.js, Copyright (c) 2006-2015, JGraph Holdings Ltd, under the Apache License, Version 2.0, whose text is
-in LICENSE-APACHE. DiaCraft keeps their points and writes them as shares of the shape's box; the files that hold them say so. draw.io's repository has no
+cloud from src/main/webapp/mxgraph/src/shape/mxCloud.js, Copyright (c) 2006-2015, JGraph Holdings Ltd, Copyright (c) 2006-2015, draw.io AG, and the arrows,
+the bracket, the module and the folder from src/main/webapp/js/grapheditor/Shapes.js, Copyright (c) 2006-2015, JGraph Holdings Ltd, under the Apache License, Version 2.0, whose text is
+in LICENSE-APACHE. DiaCraft keeps their points and writes them as shares of the shape's box or as lengths in it; the files that hold them say so. draw.io's repository has no
 NOTICE file.
 
 English spelling data. The programs that check spelling read English through craft-proof (storytold/craft-libs, taken from its fork intergrado/craft-libs,
