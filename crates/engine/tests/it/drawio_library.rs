@@ -2317,8 +2317,9 @@ fn a_uml_actor_opens_as_the_actor_and_is_saved_back_by_its_name() {
 type Values = &'static [(&'static str, &'static str)];
 
 /// The outlines draw.io draws itself that the reader draws as their own `Geometry`: the name, a style with values of its own, and the values a save writes back.
-const OWN_OUTLINES: [(&str, &str, Values); 12] = [
+const OWN_OUTLINES: [(&str, &str, Values); 13] = [
     ("cloud", "shape=cloud;whiteSpace=wrap;html=1;", &[]),
+    ("cloud", "ellipse;shape=cloud;whiteSpace=wrap;html=1;perimeter=cloudPerimeter;", &[("perimeter", "cloudPerimeter")]),
     ("singleArrow", "shape=singleArrow;arrowWidth=0.4;arrowSize=0.25;whiteSpace=wrap;html=1;", &[("arrowWidth", "0.4"), ("arrowSize", "0.25")]),
     ("doubleArrow", "shape=doubleArrow;arrowSize=0.3;whiteSpace=wrap;html=1;", &[("arrowSize", "0.3")]),
     ("curlyBracket", "shape=curlyBracket;size=0.25;whiteSpace=wrap;html=1;", &[("size", "0.25")]),
@@ -2476,6 +2477,28 @@ fn an_outline_draw_io_draws_itself_made_the_box_is_written_as_the_box() {
     let written = style_of(&xml, &cell_of(doc));
     assert!(!written.contains("shape=cloud"), "{written}");
     assert!(written.contains("rounded=0"), "the box: {written}");
+}
+
+/// A connector that stops on the painted outline of a cloud, on the ellipse of an older one or on the body of a callout stops there again after a save and a reopen: the save says
+/// the perimeter beside the name.
+#[test]
+fn a_connector_stops_where_it_did_on_an_outline_draw_io_draws_itself_after_a_save() {
+    for style in [
+        "ellipse;shape=cloud;whiteSpace=wrap;html=1;perimeter=cloudPerimeter;",
+        "ellipse;shape=cloud;whiteSpace=wrap;html=1;",
+        "shape=callout;whiteSpace=wrap;html=1;perimeter=calloutPerimeter;",
+    ] {
+        let cells =
+            [lab("a", style, "", 100.0, 100.0, 120.0, 80.0), lab("b", "", "", 300.0, 400.0, 80.0, 40.0), link("e", "html=1;", "a", "b")].concat();
+        let begin = |doc: &Document| {
+            let connector = shapes(doc).into_iter().find(|s| s.sheet.cells.get("BeginX").is_some()).expect("a connector");
+            (number(&connector, "BeginX"), number(&connector, "BeginY"))
+        };
+        let first = reopen(&String::from_utf8(file_of(&cells)).unwrap());
+        let again = reopen(&saved(&first));
+        let (before, after) = (begin(&first), begin(&again));
+        assert!((before.0 - after.0).abs() < 1e-3 && (before.1 - after.1).abs() < 1e-3, "{style}: {before:?}, then {after:?}");
+    }
 }
 
 /// A rounded arrow and a rounded bracket keep their rounding when saved by name: draw.io's `arcSize` of a polygon is the corner's px twice over.

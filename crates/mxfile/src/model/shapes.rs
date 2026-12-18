@@ -207,10 +207,12 @@ fn library_value<'s>(style: &'s Style, name: &str) -> Option<&'s str> {
     }
 }
 
-/// What a box keeps of the key `name` for the save: as [`library_value`], but a `none` as it was written.
+/// What a box keeps of the key `name` for the save: as [`library_value`], but a `none` as it was written, and a `perimeter` the named style gives too (an older cloud begins with
+/// `ellipse`, a name the save does not write), unless it is the box's, which every shape has by default.
 fn box_value<'s>(style: &'s Style, name: &str) -> Option<&'s str> {
     match name {
         "direction" => style.text(Key::Direction),
+        "perimeter" => style.text(Key::Perimeter).filter(|perimeter| *perimeter != "rectanglePerimeter"),
         _ => style.written_value(name),
     }
 }

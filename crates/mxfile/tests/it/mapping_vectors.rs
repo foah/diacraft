@@ -1359,8 +1359,11 @@ pub(crate) mod shapes_model {
     }
 
     /// The outlines draw.io draws itself that a `figure` row names (public issue #65): the name, a style with values of its own, and what the shape keeps of them.
-    const OWN_OUTLINES: [(&str, &str, Option<&str>); 12] = [
+    const OWN_OUTLINES: [(&str, &str, Option<&str>); 14] = [
         ("cloud", "shape=cloud;whiteSpace=wrap;html=1;", None),
+        // The palette's cloud names its perimeter; an older one has that of the `ellipse` its style begins with.
+        ("cloud", "ellipse;shape=cloud;whiteSpace=wrap;html=1;perimeter=cloudPerimeter;", Some("perimeter=cloudPerimeter")),
+        ("cloud", "ellipse;shape=cloud;whiteSpace=wrap;html=1;", Some("perimeter=ellipsePerimeter")),
         ("singleArrow", "shape=singleArrow;arrowWidth=0.4;arrowSize=0.25;whiteSpace=wrap;html=1;", Some("arrowWidth=0.4;arrowSize=0.25")),
         ("doubleArrow", "shape=doubleArrow;arrowSize=0.3;whiteSpace=wrap;html=1;", Some("arrowSize=0.3")),
         ("curlyBracket", "shape=curlyBracket;size=0.25;rounded=1;whiteSpace=wrap;html=1;", Some("size=0.25")),

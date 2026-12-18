@@ -111,10 +111,11 @@ pub static VALUES_ROW: &str = "drawio_library_values";
 
 /// The shapes that keep values in [`VALUES_ROW`], and the keys of the style they keep, in the order a save writes them: a library's shapes by how their names begin (a text that
 /// ends with `.` or `_`), or one of the outlines draw.io draws itself by its whole name (public issue #65; a `cloud` has no parameter to keep).
-const KEPT_KEYS: [(&str, &[&str]); 11] = [
+const KEPT_KEYS: [(&str, &[&str]); 12] = [
     ("mxgraph.bpmn.", &["direction", "outline", "symbol", "bpmnShapeType", "taskMarker", "gwType"]),
     ("mxgraph.c4.", &["direction"]),
     (ANNOTATIONS, &["direction"]),
+    ("cloud", &["perimeter"]),
     ("singleArrow", &["arrowWidth", "arrowSize"]),
     ("doubleArrow", &["arrowWidth", "arrowSize"]),
     ("curlyBracket", &["size"]),
@@ -1050,7 +1051,7 @@ mod tests {
         assert_eq!(box_values("singleArrow", style).as_deref(), Some("arrowWidth=0.4"), "a number that is not finite is not kept");
         assert_eq!(box_values("doubleArrow", style).as_deref(), Some("arrowWidth=0.4"));
         assert_eq!(box_values("curlyBracket", style).as_deref(), Some("size=-0.25"), "kept as written: the open holds it to the box");
-        assert_eq!(box_values("cloud", style), None, "a cloud has no parameter");
+        assert_eq!(box_values("cloud", style), None, "a cloud has no parameter but its perimeter");
         assert_eq!(box_values("singleArrowhead", style), None, "a whole name, not the beginning of one");
         let kept = |shape: &str, text: &'static str| values_of(shape, text).collect::<Vec<_>>();
         assert_eq!(kept("singleArrow", "arrowWidth=0.4;arrowSize=abc;size=0.3"), [("arrowWidth", "0.4")]);
