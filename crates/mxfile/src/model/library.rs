@@ -22,8 +22,8 @@
 //! drawn as a master, only the file's own value where several would have chosen its row (an intermediate event's `outline`, the `symbol` of the older gateway form), which a save
 //! writes with the row's other values ([`Row::kept_values`], [`Row::written_from`]).
 //!
-//! **An outline draw.io draws itself** (`cloud`, `singleArrow`, `doubleArrow`, `curlyBracket`, `module`, `folder`; public issue #65) has a `figure` row of its own name: it keeps its name, and in
-//! [`VALUES_ROW`] the numbers that drew it ([`box_values`]). A save writes it back by its name while its outline is still the one [`figure_sections`] builds from them.
+//! **An outline draw.io draws itself** (a `cloud`, a `folder`) has a `figure` row of its own name: it keeps its name, and in
+//! [`VALUES_ROW`] the values that drew it ([`box_values`]). A save writes it back by its name while its outline is still the one [`figure_sections`] builds from them.
 
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
@@ -37,7 +37,7 @@ use crate::geom::PX_PER_IN;
 use crate::limits::Limits;
 use crate::report::Reading;
 use crate::style::keys::parse_decimal;
-use crate::style::{CellKind, Direction, StyleCache};
+use crate::style::{CellKind, Direction, Key, StyleCache, Ty};
 
 /// The table's text.
 const TABLE: &str = include_str!("library_keys.tsv");
@@ -109,12 +109,15 @@ fn value_in<'k>(kept: &'k str, key: &str) -> Option<&'k str> {
 /// The `User` row of a BPMN or C4 shape that keeps values of its style for the save ([`box_values`], [`Row::kept_values`]). A `static`, as [`ARROW_VALUES_ROW`] is.
 pub static VALUES_ROW: &str = "drawio_library_values";
 
-/// The shapes that keep values in [`VALUES_ROW`], and the keys of the style they keep, in the order a save writes them: a library's shapes by how their names begin (a text that
-/// ends with `.` or `_`), or one of the outlines draw.io draws itself by its whole name (public issue #65; a `cloud` has no parameter to keep).
-const KEPT_KEYS: [(&str, &[&str]); 13] = [
+/// The libraries whose shapes keep values in [`VALUES_ROW`], by how their names begin, and the keys of the style they keep, in the order a save writes them.
+const KEPT_KEYS: [(&str, &[&str]); 3] = [
     ("mxgraph.bpmn.", &["direction", "outline", "symbol", "bpmnShapeType", "taskMarker", "gwType"]),
     ("mxgraph.c4.", &["direction"]),
     (ANNOTATIONS, &["direction"]),
+];
+
+/// The outlines draw.io draws itself, by their whole names, and the keys of the style they keep, as [`KEPT_KEYS`] says them of a library.
+const OUTLINE_KEYS: [(&str, &[&str]); 10] = [
     ("cloud", &["perimeter"]),
     ("singleArrow", &["arrowWidth", "arrowSize"]),
     ("doubleArrow", &["arrowWidth", "arrowSize"]),
@@ -131,37 +134,20 @@ const KEPT_KEYS: [(&str, &[&str]); 13] = [
     ),
 ];
 
-/// The keys of [`KEPT_KEYS`] that hold a number: an outline's parameters.
-const NUMBER_KEYS: [&str; 15] = [
-    "arrowWidth",
-    "arrowSize",
-    "size",
-    "jettyWidth",
-    "jettyHeight",
-    "tabWidth",
-    "tabHeight",
-    "arcSize",
-    "darkOpacity",
-    "darkOpacity2",
-    "width",
-    "height",
-    "base",
-    "position",
-    "position2",
-];
-
 /// The most bytes of a kept value: far more than the longest of draw.io's words for these keys.
 const MOST_VALUE_BYTES: usize = 40;
 
-/// Whether the entry `names` of [`KEPT_KEYS`] names the shape `shape`: the beginning of its name, or the whole of it.
-fn names(names: &str, shape: &str) -> bool {
-    if names.ends_with(['.', '_']) { shape.starts_with(names) } else { shape == names }
-}
-
 /// The keys a shape named `shape` keeps; none for a shape of another library.
 fn keys_kept_of(shape: &str) -> &'static [&'static str] {
-    let found: Option<&'static [&'static str]> = KEPT_KEYS.into_iter().find(|(entry, _)| names(entry, shape)).map(|(_, keys)| keys);
+    let outline = OUTLINE_KEYS.into_iter().find(|(name, _)| shape == *name);
+    let found: Option<&'static [&'static str]> =
+        outline.or_else(|| KEPT_KEYS.into_iter().find(|(begins, _)| shape.starts_with(begins))).map(|(_, keys)| keys);
     found.unwrap_or_default()
+}
+
+/// Whether the key `name` holds a number: the reader types it so, or it is one of the two shades of a `cube`, which the reader does not draw.
+fn is_number_key(name: &str) -> bool {
+    matches!(name, "darkOpacity" | "darkOpacity2") || Key::from_name(name).is_some_and(|key| matches!(key.ty(), Ty::Num(_)))
 }
 
 /// Whether `value` is one a style may hold for a kept key: one of the four directions; for an outline's parameter a finite number written in digits; for a colour a word or `#` and
@@ -170,7 +156,7 @@ fn is_kept_value(key: &str, value: &str) -> bool {
     let short = !value.is_empty() && value.len() <= MOST_VALUE_BYTES;
     match key {
         "direction" => is_arrow_value(key, value),
-        _ if NUMBER_KEYS.contains(&key) => short && is_arrow_value(key, value),
+        _ if is_number_key(key) => short && is_arrow_value(key, value),
         "lifelineColor" if value.starts_with('#') => matches!(value.len(), 4 | 7 | 9) && value.bytes().skip(1).all(|b| b.is_ascii_hexdigit()),
         _ => short && value.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'),
     }
@@ -199,7 +185,7 @@ pub fn values_of<'k>(shape: &str, kept: &'k str) -> impl Iterator<Item = (&'stat
 
 /// The `Geometry` sections the open writes for a shape named `shape` that a `figure` row draws, with the values `kept` (the text of a [`VALUES_ROW`]), in a box of `width` by `height`
 /// inches, not turned by `direction` (a turned shape is no figure) and with no mark of fill, line or hiding: what a save compares a shape's outline with, to tell whether it is still
-/// the figure it was opened as (public issue #65). `None` for a name with no `figure` row of an outline the reader draws, and for a box that is not finite. A drawing's file holds the
+/// the figure it was opened as. `None` for a name with no `figure` row of an outline the reader draws, and for a box that is not finite. A drawing's file holds the
 /// kept text, so only the name's keys with values [`values_of`] allows reach the outline.
 pub fn figure_sections(shape: &str, kept: Option<&str>, width: f64, height: f64) -> Option<Vec<Arc<Section>>> {
     let paths = of_figure(shape, kept, (width, height), |family, cx| outlines::paths(family, cx, (false, false)))?;
@@ -227,13 +213,6 @@ fn of_figure<T>(shape: &str, kept: Option<&str>, (width, height): (f64, f64), ma
     let mut reading = Reading::new(&limits);
     let style = StyleCache::new().resolve(Some(&text.join(";")), CellKind::Shape, &mut reading).ok()?;
     Some(made(family, &Ctx { style: &style, w: width * PX_PER_IN, h: height * PX_PER_IN, direction: Direction::East, body_filled: false }))
-}
-
-/// Whether the corners of the outline the `figure` row of the shape name `shape` draws are rounded by the shape's `Rounding`, as draw.io rounds a polygon's by `rounded` and `arcSize`.
-/// A `folder`, a `callout` and a `umlLifeline` are not: draw.io rounds the body of the first alone, leaves the tip of the second, and rounds the last by its head's sides, which
-/// their rows do. `false` for a name with no such row.
-pub fn figure_takes_rounding(shape: &str) -> bool {
-    find(shape, None).is_some_and(|row| row.kind == Kind::Figure && Family::of(Some(row.target)).corners().is_some())
 }
 
 /// What a row of the table draws.
@@ -355,7 +334,14 @@ impl Row {
         self.when == Some(TURNS)
     }
 
-    /// Whether the row is for one of the outlines draw.io draws itself (public issue #65), a `figure` of its own name: the reader draws that outline for the name whatever else the
+    /// Whether the corners of the outline this row draws are rounded by the shape's `Rounding`, as draw.io rounds a polygon's by `rounded` and `arcSize`. A `folder`, a `callout` and a
+    /// `umlLifeline` are not: draw.io rounds the body of the first alone, leaves the tip of the second, and rounds the last by its head's sides, which their rows do. `false` for a
+    /// master's row.
+    pub fn takes_rounding(&self) -> bool {
+        self.kind == Kind::Figure && Family::of(Some(self.target)).corners().is_some()
+    }
+
+    /// Whether the row is for one of the outlines draw.io draws itself, a `figure` of its own name: the reader draws that outline for the name whatever else the
     /// cell is.
     pub(super) fn is_own_outline(&self) -> bool {
         self.kind == Kind::Figure && self.key == self.target
@@ -1030,7 +1016,7 @@ mod tests {
         }
     }
 
-    /// Public issue #65: a shape draw.io draws itself, with no library in its name, has a row of its own when DiaCraft has a master for it, chosen as a library shape's is.
+    /// A shape draw.io draws itself, with no library in its name, has a row of its own when DiaCraft has a master for it, chosen as a library shape's is.
     #[test]
     fn a_built_in_shape_of_draw_io_has_a_row_of_its_own() {
         let turned = |way: &'static str| move |key: &str| (key == "direction").then_some(way);
@@ -1040,7 +1026,7 @@ mod tests {
         assert_eq!(library_of("umlActor"), None, "no library");
     }
 
-    /// Public issue #65: an outline draw.io draws itself has a `figure` row of its own name, which is not turned by `direction`.
+    /// An outline draw.io draws itself has a `figure` row of its own name, which is not turned by `direction`.
     #[test]
     fn an_outline_draw_io_draws_itself_has_a_figure_row_of_its_own_name() {
         let turned = |way: &'static str| move |key: &str| (key == "direction").then_some(way);
@@ -1050,7 +1036,7 @@ mod tests {
         }
     }
 
-    /// Public issue #65: an outline draw.io draws itself keeps its parameters by its whole name, and only numbers for them.
+    /// An outline draw.io draws itself keeps its parameters by its whole name, and only numbers for them.
     #[test]
     fn an_outline_draw_io_draws_itself_keeps_its_numbers_by_its_whole_name() {
         let style = |key: &str| match key {

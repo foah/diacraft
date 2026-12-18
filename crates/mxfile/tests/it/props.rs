@@ -150,7 +150,7 @@ proptest! {
         }
     }
 
-    /// A folder's tab and corners are where draw.io's own arithmetic in px puts them, at any box, and the whole is closed and inside its box (public issue #65).
+    /// A folder's tab and corners are where draw.io's own arithmetic in px puts them, at any box, and the whole is closed and inside its box.
     #[test]
     fn a_folder_of_any_measures_is_the_one_draw_io_draws_and_stays_in_its_box(
         (tab_w, tab_h) in (-50.0f64..600.0, -50.0f64..600.0),

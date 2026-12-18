@@ -1,4 +1,4 @@
-//! Where the label of an outline draw.io draws itself lands (public issue #65): draw.io lays the label of a cube out on its front, and that of a folder in its body or its tab, when the
+//! Where the label of an outline draw.io draws itself lands: draw.io lays the label of a cube out on its front, and that of a folder in its body or its tab, when the
 //! style says `boundedLbl=1`, and that of a frame in its tab, of a
 //! callout in its body and of a lifeline in its head always. The text block is read back as the box it is on the page, flips and turned text included, and compared with draw.io's own arithmetic in px.
 //!
@@ -8,16 +8,11 @@
 use std::sync::Arc;
 
 use diacraft_doc::{Shape, Value};
-use diacraft_mxfile::{Limits, Read, library, read};
+use diacraft_mxfile::library;
+
+use crate::mapping_vectors::shapes_model::read_cells;
 
 const PX: f64 = 100.0;
-
-fn read_cells(cells: &str) -> Read {
-    let file = format!(
-        "<mxfile><diagram id=\"p\" name=\"P\"><mxGraphModel pageWidth=\"850\" pageHeight=\"1100\" pageScale=\"1\"><root><mxCell id=\"0\"/><mxCell id=\"1\" parent=\"0\"/>{cells}</root></mxGraphModel></diagram></mxfile>"
-    );
-    read(file.as_bytes(), &Limits::default()).unwrap_or_else(|e| panic!("refused: {e:?}"))
-}
 
 fn vtx(id: &str, parent: &str, style: &str, label: &str, w: f64, h: f64) -> String {
     format!(

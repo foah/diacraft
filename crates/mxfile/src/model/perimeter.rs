@@ -6,6 +6,9 @@
 //! top-left corner with y down, as the outline is built, and carried to the page by [`Xf`]: mirrored within the box (a flip of the shape's own, the outline of a group being mirrored when it is
 //! built) and then turned about the box's centre, as draw.io draws it (S-R20). A crossing is worked out in the box and carried out, so a turned or mirrored shape needs no special case.
 //!
+//! The body of a callout and the stem of a lifeline are adapted from draw.io's `mxPerimeter.CalloutPerimeter` and `mxPerimeter.LifelinePerimeter`
+//! (`src/main/webapp/js/grapheditor/Shapes.js`, Apache License 2.0, Copyright (c) 2006-2015, JGraph Holdings Ltd): see `NOTICE` and `docs/provenance.md`.
+//!
 //! The nearest crossing on the ray wins. A deep notch can put the box centre outside the polygon. If the ray misses, use the nearest crossing behind the centre on the same line.
 
 use super::groups::turn;
@@ -120,22 +123,25 @@ pub(super) fn outline(family: Family, style: &Style, w: f64, h: f64, flip: (bool
         },
         // A callout's `calloutPerimeter` is its body, where its label is. draw.io takes the line of the tail for some right-angle ends, which the body has here too.
         Family::Callout if style.text(Key::Perimeter) == Some("calloutPerimeter") => {
-            let ctx = Ctx { style, w, h, direction: style.direction(), body_filled: false };
-            label_inset(family, &ctx, flip).map_or(Outline::Rect, |inset| {
+            label_inset(family, &built_from(style, w, h), flip).map_or(Outline::Rect, |inset| {
                 let [left, top, right, bottom] = inset.values(w / PX_PER_IN, h / PX_PER_IN).map(|side| side * PX_PER_IN);
                 Outline::Part { x: left, y: top, w: (w - left - right).max(0.0), h: (h - top - bottom).max(0.0) }
             })
         }
         // A lifeline's `lifelinePerimeter` is its stem, so that a message leaves it level. draw.io moves the end off the line's middle by half the line's weight, which this does not.
         Family::Lifeline if style.text(Key::Perimeter) == Some("lifelinePerimeter") => {
-            let ctx = Ctx { style, w, h, direction: style.direction(), body_filled: false };
-            match paths(family, &ctx, flip).last().map(|path| path.segs.as_slice()) {
+            match paths(family, &built_from(style, w, h), flip).last().map(|path| path.segs.as_slice()) {
                 Some([Seg::MoveAt(from), Seg::LineAt(to)]) => Outline::Stem { from: placed(from, w, h), to: placed(to, w, h) },
                 _ => Outline::Rect,
             }
         }
         Family::Callout | Family::Lifeline => Outline::Rect,
     }
+}
+
+/// What the outline of a shape of `style` in a box of `w` by `h` px is built from.
+fn built_from(style: &Style, w: f64, h: f64) -> Ctx<'_> {
+    Ctx { style, w, h, direction: style.direction(), body_filled: false }
 }
 
 /// Where a point of lengths is in a box of `w` by `h` px, in px.
@@ -146,8 +152,7 @@ fn placed(p: &Spot, w: f64, h: f64) -> Pt {
 
 /// The first path the outline module builds for a shape of `family`, as a polygon.
 fn first_path(family: Family, style: &Style, w: f64, h: f64, flip: (bool, bool)) -> Outline {
-    let ctx = Ctx { style, w, h, direction: style.direction(), body_filled: false };
-    let first = paths(family, &ctx, flip).into_iter().next();
+    let first = paths(family, &built_from(style, w, h), flip).into_iter().next();
     first.map_or(Outline::Rect, |path| polygon(&path.segs, w, h))
 }
 
@@ -163,7 +168,6 @@ fn cubic_at(p0: (f64, f64), c1: (f64, f64), c2: (f64, f64), p3: (f64, f64), t: f
 fn polygon(segs: &[Seg], w: f64, h: f64) -> Outline {
     let mut points: Vec<Pt> = Vec::with_capacity(segs.len().saturating_add(2 * ARC_STEPS as usize));
     let mut pen = (0.0f64, 0.0f64);
-    let placed = |p: &Spot| placed(p, w, h);
     for seg in segs {
         match *seg {
             Seg::Move(x, y) | Seg::Line(x, y) => {
@@ -189,8 +193,8 @@ fn polygon(segs: &[Seg], w: f64, h: f64) -> Outline {
                 }
                 pen = to;
             }
-            Seg::MoveAt(ref p) | Seg::LineAt(ref p) => points.push(placed(p)),
-            Seg::CornerAt { ref via, ref to } => points.extend([placed(via), placed(to)]),
+            Seg::MoveAt(ref p) | Seg::LineAt(ref p) => points.push(placed(p, w, h)),
+            Seg::CornerAt { ref via, ref to } => points.extend([placed(via, w, h), placed(to, w, h)]),
             Seg::Ellipse(_) | Seg::EllipseAt { .. } => {}
         }
     }

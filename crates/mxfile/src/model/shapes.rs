@@ -189,7 +189,7 @@ fn keep_names(sheet: &mut Sheet, style: &Style) {
 
 /// The row of the key table that the vertex of `style` is drawn by, or `None` (S-R50): its shape, with the icon it names if any, has a row whose condition the
 /// style's values meet (a row with none asks that `direction` not turn the shape inside its box), and the cell holds no picture and no member (`group`), unless the row is one of
-/// draw.io's own outlines ([`library::Row::is_own_outline`]): a group has that outline too, so it keeps its name and its values (public issue #65).
+/// draw.io's own outlines ([`library::Row::is_own_outline`]): a group has that outline too, so it keeps its name and its values.
 fn library_row(style: &Style, group: bool) -> Option<&'static library::Row> {
     if style.text(Key::Image).is_some() {
         return None;
@@ -289,7 +289,7 @@ impl Builder {
         }))
     }
 
-    /// The text of the shape (M-TEXT): its own box is the text block, or the header of a swimlane, or the part of an outline draw.io lays its label out in (public issue #65).
+    /// The text of the shape (M-TEXT): its own box is the text block, or the header of a swimlane, or the part of an outline draw.io lays its label out in.
     fn write_text(
         &mut self,
         reading: &mut Reading<'_>,
@@ -390,7 +390,7 @@ impl Builder {
         if family == Family::Stand {
             self.stand_in(sheet, cx);
         } else if let Some((row, _)) = figure {
-            // Drawn, and saved back under its name with the values that drew it, while its outline is still the one they build (public issue #65).
+            // Drawn, and saved back under its name with the values that drew it, while its outline is still the one they build.
             if family == Family::Lifeline && !outlines::lifeline_head_is_drawn(style) {
                 self.approx.add(row.key);
             } else {

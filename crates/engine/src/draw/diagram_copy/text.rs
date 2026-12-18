@@ -62,9 +62,10 @@ pub(super) fn label(
     reader: &Reader<'_>,
     node: &Node,
     props: &PropNames,
-    (one_d, bounds): (bool, Option<[f64; 4]>),
+    one_d: bool,
     written: &mut Written,
     hidden: bool,
+    bounds: Option<[f64; 4]>,
 ) -> Label {
     let at = node.at();
     let sheet = node.sheet();
@@ -108,7 +109,7 @@ pub(super) fn label(
     };
     let html = !empty && !plain;
 
-    let mut block = block_of(reader, node, &sheet, (one_d, bounds));
+    let mut block = block_of(reader, node, &sheet, one_d, bounds);
     // A shape with no text has nothing to place.
     if blank {
         block.inset = None;
@@ -582,7 +583,7 @@ struct Block {
     lost: bool,
 }
 
-fn block_of(reader: &Reader<'_>, node: &Node, sheet: &SheetRef, (one_d, bounds): (bool, Option<[f64; 4]>)) -> Block {
+fn block_of(reader: &Reader<'_>, node: &Node, sheet: &SheetRef, one_d: bool, bounds: Option<[f64; 4]>) -> Block {
     let n = |name: &str| number_at(reader, sheet, &CellAddr::direct(name));
     let valign = match n("VerticalAlign").map_or(1, |v| v as i64) {
         1 => "middle",

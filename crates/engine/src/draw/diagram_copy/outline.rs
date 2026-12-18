@@ -459,7 +459,7 @@ fn written_numbers(row: &diacraft_doc::Row) -> Option<(&str, [f64; 6])> {
     Some((kind, [n("X"), n("Y"), n("A"), n("B"), n("C"), n("D")]))
 }
 
-/// Whether the shown sections of a shape of the box `size` are `rebuilt`, the sections the open of a draw.io figure writes for it (public issue #65): as many sections, the same
+/// Whether the shown sections of a shape of the box `size` are `rebuilt`, the sections the open of a draw.io figure writes for it: as many sections, the same
 /// types of rows in the same order, each number within [`SHARE_EPS`] as a share of its side, and the fill or the line taken away wherever the figure takes it away. The values are
 /// compared, not the formulas, so that a resize, which works the same formulas out anew, leaves it the figure. A box of no width or height is no figure.
 pub(super) fn is_figure(sections: &[Section], rebuilt: &[std::sync::Arc<diacraft_doc::Section>], size: Size) -> bool {
