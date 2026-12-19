@@ -232,6 +232,28 @@ pub(super) fn crossing(outline: &Outline, w: f64, h: f64, toward: Pt) -> Pt {
     }
 }
 
+/// Where an end of a loop is on the page: on the right side of the box of `xf`, or of the part of it `outline` is, by its upper quarter, or by its lower one for `lower`; for a stem, the
+/// nearest of its points to that place, or the place itself when both ends would be one point of it (a stem that lies level).
+pub(super) fn loop_end(outline: &Outline, xf: Xf, lower: bool) -> Pt {
+    let (centre, w, h) = match *outline {
+        Outline::Part { x, y, w, h } => (xf.to_page(Pt { x: x + w * 0.5, y: y + h * 0.5 }), w, h),
+        _ => (xf.centre, xf.w, xf.h),
+    };
+    let side = |share: f64| Pt { x: clamp_px(centre.x + w * 0.5), y: clamp_px(centre.y + h * share) };
+    let (above, below) = (side(-0.25), side(0.25));
+    let at = if lower { below } else { above };
+    if !matches!(outline, Outline::Stem { .. }) {
+        return at;
+    }
+    let on_stem = |p: Pt| xf.to_page(crossing(outline, xf.w, xf.h, xf.to_local(p)));
+    let (top, bottom) = (on_stem(above), on_stem(below));
+    match (top.x - bottom.x).hypot(top.y - bottom.y) < 1.0 {
+        true => at,
+        false if lower => bottom,
+        false => top,
+    }
+}
+
 /// The point of the line from `a` to `b` that is the nearest to `p`: `a` for a line of no length and for a point that is nowhere.
 fn nearest(a: Pt, b: Pt, p: Pt) -> Pt {
     let (dx, dy) = (b.x - a.x, b.y - a.y);

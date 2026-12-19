@@ -851,6 +851,35 @@ fn m_edge_r3_a_loop_leaves_the_right_side_and_comes_back_three_legs_out() {
     }
 }
 
+/// A loop on a lifeline or on a callout whose perimeter is a part of its box starts and ends on that part, which is all that is drawn there.
+#[test]
+fn m_edge_r3_a_loop_starts_and_ends_on_the_stem_of_a_lifeline_and_on_the_body_of_a_callout() {
+    let loop_of = |style: &str, w: f64, h: f64| {
+        let read = read_cells(&format!("{}{}", vtx("a", "1", style, 200.0, 200.0, w, h), edge("e", "", "a", "a", "")));
+        assert_eq!(glue_of(&read, only_connector(&read).id).len(), 2, "{style}: both ends glued");
+        route(&only_connector(&read))
+    };
+    // The stem runs from (250, 240) to (250, 500), and the loop's ends are at a quarter of the box from its middle.
+    let stem = loop_of("shape=umlLifeline;perimeter=lifelinePerimeter", 100.0, 300.0);
+    near(stem[0], (250.0, 275.0), "from the stem");
+    near(*stem.last().unwrap(), (250.0, 425.0), "back to the stem");
+    // A head past the upper quarter: the loop starts where the stem does.
+    let low = loop_of("shape=umlLifeline;perimeter=lifelinePerimeter;size=150", 100.0, 300.0);
+    near(low[0], (250.0, 350.0), "from the top of the stem");
+    // Where both ends would be one point of the stem, the loop is the box's: a stem that lies level, and one of no length.
+    for style in ["rotation=90", "direction=south", "size=300"] {
+        let level = loop_of(&format!("shape=umlLifeline;perimeter=lifelinePerimeter;{style}"), 100.0, 300.0);
+        near(level[0], (300.0, 275.0), style);
+        near(*level.last().unwrap(), (300.0, 425.0), style);
+    }
+    // The body is 120 by 50 px, over a tail of 30.
+    let body = loop_of("shape=callout;perimeter=calloutPerimeter", 120.0, 80.0);
+    near(body[0], (320.0, 212.5), "from the right side of the body");
+    near(*body.last().unwrap(), (320.0, 237.5), "and back to it");
+    // With no perimeter of its own it is the box.
+    near(loop_of("shape=umlLifeline", 100.0, 300.0)[0], (300.0, 275.0), "the box");
+}
+
 #[test]
 fn m_edge_r3_the_bends_are_rounded_by_the_arc_size_and_the_jumps_are_lost_and_counted() {
     let rounding = |style: &str| num(&only_connector(&read_cells(&edge("e", style, "", "", &free((0.0, 0.0), (100.0, 100.0))))), "Rounding");
