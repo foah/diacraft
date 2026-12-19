@@ -71,6 +71,10 @@ const ANNOTATIONS: &str = "mxgraph.flowchart.annotation_";
 /// crate that begins `drawio_` is the name of a class of warning.
 pub static TURNED_ROW: &str = "drawio_turned";
 
+/// The `User` row, `1`, of a shape the open drew as one of the outlines draw.io draws itself. A box that keeps such a shape's name with no mark is a stand-in of a drawing made
+/// before the outline was: a save still writes its name. A `static`, as [`TURNED_ROW`] is.
+pub static FIGURE_ROW: &str = "drawio_figure";
+
 /// The keys of a block arrow's style that such a box keeps, in the order a save writes them.
 const ARROW_KEYS: [&str; 3] = ["direction", "dy", "notch"];
 
@@ -135,7 +139,7 @@ const OUTLINE_KEYS: [(&str, &[&str]); 10] = [
 ];
 
 /// The most bytes of a kept value: far more than the longest of draw.io's words for these keys.
-const MOST_VALUE_BYTES: usize = 40;
+const MOST_VALUE_BYTES: usize = 120;
 
 /// The keys a shape named `shape` keeps; none for a shape of another library.
 fn keys_kept_of(shape: &str) -> &'static [&'static str] {
@@ -150,15 +154,37 @@ fn is_number_key(name: &str) -> bool {
     matches!(name, "darkOpacity" | "darkOpacity2") || Key::from_name(name).is_some_and(|key| matches!(key.ty(), Ty::Num(_)))
 }
 
-/// Whether `value` is one a style may hold for a kept key: one of the four directions; for an outline's parameter a finite number written in digits; for a colour a word or `#` and
-/// hexadecimal digits; else a word of letters, digits, `_` and `-`. None can end its pair.
+/// Whether `value` is a word of letters, digits, `_` and `-`.
+fn is_word(value: &str) -> bool {
+    !value.is_empty() && value.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// Whether `value` is a colour as draw.io writes one: a word, `#` and hexadecimal digits, `light-dark(…,…)` of two such, or `rgb(…)` or `rgba(…)` of numbers.
+fn is_colour(value: &str) -> bool {
+    let plain = |value: &str| match value.strip_prefix('#') {
+        Some(digits) => matches!(digits.len(), 3 | 6 | 8) && digits.bytes().all(|b| b.is_ascii_hexdigit()),
+        None => is_word(value),
+    };
+    let numbers = |value: &str| !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit() || b" .,%".contains(&b));
+    if let Some(inside) = value.strip_prefix("rgb(").or_else(|| value.strip_prefix("rgba(")).and_then(|rest| rest.strip_suffix(')')) {
+        return numbers(inside);
+    }
+    match value.strip_prefix("light-dark(").and_then(|rest| rest.strip_suffix(')')) {
+        Some(pair) => pair.split_once(',').is_some_and(|(light, dark)| plain(light.trim()) && plain(dark.trim())),
+        None => plain(value),
+    }
+}
+
+/// Whether `value` is one a style may hold for a kept key: one of the four directions; for an outline's parameter a finite number written in digits; a colour; for the `participant`
+/// of a lifeline the name of a shape, whose library ends with a dot; else a word. None can end its pair.
 fn is_kept_value(key: &str, value: &str) -> bool {
-    let short = !value.is_empty() && value.len() <= MOST_VALUE_BYTES;
+    let short = value.len() <= MOST_VALUE_BYTES;
     match key {
         "direction" => is_arrow_value(key, value),
         _ if is_number_key(key) => short && is_arrow_value(key, value),
-        "lifelineColor" if value.starts_with('#') => matches!(value.len(), 4 | 7 | 9) && value.bytes().skip(1).all(|b| b.is_ascii_hexdigit()),
-        _ => short && value.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'),
+        "lifelineColor" => short && is_colour(value),
+        "participant" => short && value.split('.').all(is_word),
+        _ => short && is_word(value),
     }
 }
 
@@ -169,7 +195,13 @@ pub fn box_values<'s>(shape: &str, value: impl Fn(&str) -> Option<&'s str>) -> O
     let own = |key: &str, v: &str| shape.starts_with(ANNOTATIONS) && key == "direction" && v == "east";
     let kept: Vec<String> = keys_kept_of(shape)
         .iter()
-        .filter_map(|key| value(key).filter(|v| is_kept_value(key, v) && !own(key, v)).map(|v| format!("{key}={v}")))
+        // The reader takes a number with white space round it, which the kept text leaves out.
+        .filter_map(|key| {
+            value(key)
+                .map(|v| if is_number_key(key) { v.trim() } else { v })
+                .filter(|v| is_kept_value(key, v) && !own(key, v))
+                .map(|v| format!("{key}={v}"))
+        })
         .collect();
     (!kept.is_empty()).then(|| kept.join(";"))
 }
@@ -1076,7 +1108,17 @@ mod tests {
             [("size", "30"), ("participant", "umlActor"), ("lifelineMirror", "1"), ("lifelineColor", "#FF0000")]
         );
         assert_eq!(kept("umlLifeline", "lifelineColor=red"), [("lifelineColor", "red")]);
-        for bad in ["#", "#12345", "#GGGGGG", "##FF000", "light-dark(#000000,#FFFFFF)"] {
+        for bad in [
+            "#",
+            "#12345",
+            "#GGGGGG",
+            "##FF000",
+            "light-dark(#000000)",
+            "light-dark(#000000,#FFFFFF",
+            "light-dark(url(x),red)",
+            "rgb(1,2,3",
+            "rgb(a,b,c)",
+        ] {
             assert_eq!(values_of("umlLifeline", &format!("lifelineColor={bad}")).count(), 0, "{bad}");
         }
         // A BPMN shape still keeps its words.

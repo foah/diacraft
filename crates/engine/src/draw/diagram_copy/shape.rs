@@ -826,7 +826,9 @@ impl<'d> Mapper<'_, 'd> {
         let size = Size::new(self.n(sheet, "Width"), self.n(sheet, "Height"));
         let kept = user_text(reader, sheet, library::VALUES_ROW);
         let [left, top, right, bottom] = library::figure_label_inset(row.key, kept.as_deref(), size.width.abs(), size.height.abs())?;
-        if !self.drawn_as_figure(sheet, shape, row, None, (sections, *cut, size, self.n(sheet, "Rounding").max(0.0))) {
+        // A figure that shows no outline is written by its name too ([`Mapper::outline`]).
+        let shows_none = sections.is_empty() && !cut && shape.master.is_none() && is_marked_figure(reader, sheet);
+        if !shows_none && !self.drawn_as_figure(sheet, shape, row, None, (sections, *cut, size, self.n(sheet, "Rounding").max(0.0))) {
             return None;
         }
         let (flip_x, flip_y) = node.flips(reader);
@@ -854,8 +856,9 @@ impl<'d> Mapper<'_, 'd> {
             let figure = figure_row(&name, icon.as_ref().map(|(_, value)| value.as_str()));
             let figure_drawn = figure.filter(|row| self.drawn_as_figure(sheet, shape, row, named.as_deref(), (sections, cut, size, rounding)));
             // A stand-in has no master: one that was drawn as a master and no longer is (an edit, a Replace Shape) is written by its outline.
-            // A figure made the box is an edit of its outline, not the stand-in box it never was.
-            if master_drawn || figure_drawn.is_some() || shape.master.is_none() && (sections.is_empty() && !cut || is_box && figure.is_none()) {
+            // A figure made the box is an edit of its outline. A box with a figure's name and no mark is a stand-in an older version made, and keeps the name.
+            let stays_the_box = is_box && !(figure.is_some() && is_marked_figure(reader, sheet));
+            if master_drawn || figure_drawn.is_some() || shape.master.is_none() && (sections.is_empty() && !cut || stays_the_box) {
                 style.push(("shape", name.clone()));
                 if let Some((key, value)) = icon {
                     style.push((key, value));
@@ -988,6 +991,11 @@ fn edits_outline(section: &diacraft_doc::Section) -> bool {
 /// Whether the shape keeps the name of a draw.io library shape (`User.drawio_shape`): it was read from one, a stand-in or a master's instance, and a save writes it back under that name.
 pub(super) fn keeps_library_name(reader: &Reader<'_>, sheet: &SheetRef) -> bool {
     user_text(reader, sheet, "drawio_shape").is_some()
+}
+
+/// Whether the open drew the shape as one of the outlines draw.io draws itself ([`library::FIGURE_ROW`]).
+fn is_marked_figure(reader: &Reader<'_>, sheet: &SheetRef) -> bool {
+    user_text(reader, sheet, library::FIGURE_ROW).is_some()
 }
 
 /// The `figure` row of the key table for the draw.io name `name` with its icon: an outline the open draws, and no master's.

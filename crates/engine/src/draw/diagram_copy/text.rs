@@ -590,7 +590,7 @@ fn block_of(reader: &Reader<'_>, node: &Node, sheet: &SheetRef, one_d: bool, bou
         2 => "bottom",
         _ => "top",
     };
-    let margins = ["LeftMargin", "RightMargin", "TopMargin", "BottomMargin"].map(|name| n(name).unwrap_or(0.0).max(0.0) * PX);
+    let margins = ["LeftMargin", "RightMargin", "TopMargin", "BottomMargin"].map(|name| n(name).unwrap_or(0.0) * PX);
     let background = background_of(reader, sheet);
     let angle = node.label_turn(reader, sheet);
     let quarter = (angle - std::f64::consts::FRAC_PI_2).abs() < 1e-4 || (angle - 3.0 * std::f64::consts::FRAC_PI_2).abs() < 1e-4;

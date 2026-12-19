@@ -397,6 +397,9 @@ impl Builder {
                 self.drawn.add(row.key);
             }
             keep_names(sheet, style);
+            if row.is_own_outline() {
+                kit::user_row(sheet, library::FIGURE_ROW, "1");
+            }
             if let Some(values) = style.text(Key::Shape).and_then(|name| library::box_values(name, |key| box_value(style, key))) {
                 kit::user_row(sheet, library::VALUES_ROW, &values);
             }

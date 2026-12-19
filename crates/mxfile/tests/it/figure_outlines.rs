@@ -766,6 +766,7 @@ fn m_keep_an_outline_draw_io_draws_itself_keeps_its_name_and_values_and_can_be_b
         let user = s.user();
         assert_eq!(user.get("drawio_shape").map(String::as_str), Some(name), "{style}");
         assert_eq!(user.get("drawio_library_values").map(String::as_str), kept, "{style}");
+        assert_eq!(user.get(diacraft_mxfile::library::FIGURE_ROW).map(String::as_str), Some("1"), "{style}: drawn as the figure, not kept as a box");
         assert_eq!(warning(&read, "drawio_library_shape_drawn"), (1, vec![format!("{name} 1")]), "{style}");
         assert_eq!(warning(&read, "drawio_shape_approximated").0, 0, "{style}");
         // What a save compares the outline with: the sections the open wrote, built again from the name, the kept values and the box in inches.
@@ -789,6 +790,19 @@ fn m_keep_an_outline_draw_io_draws_itself_that_holds_members_keeps_its_name_and_
         assert_eq!(warning(&read, "drawio_library_shape_drawn"), (1, vec![format!("{name} 1")]), "{style}");
         let own: Vec<Arc<Section>> = s.geo().into_iter().map(|g| g.section).collect();
         assert_eq!(diacraft_mxfile::library::figure_sections(name, kept, 1.2, 0.8).unwrap(), own, "{name}");
+    }
+}
+
+#[test]
+fn m_keep_a_value_is_kept_as_draw_io_may_write_it() {
+    for (style, kept) in [
+        ("shape=umlLifeline;participant=mxgraph.aws4.user", "participant=mxgraph.aws4.user"),
+        ("shape=umlLifeline;lifelineColor=light-dark(#000000,#ffffff)", "lifelineColor=light-dark(#000000,#ffffff)"),
+        ("shape=umlLifeline;lifelineColor=rgb(255, 0, 0)", "lifelineColor=rgb(255, 0, 0)"),
+        ("shape=cube;size= 10 ", "size=10"),
+    ] {
+        let read = read_cells(&vtx("2", "1", style, 0.0, 0.0, 120.0, 80.0));
+        assert_eq!(S(&only(&read)).user().get("drawio_library_values").map(String::as_str), Some(kept), "{style}");
     }
 }
 

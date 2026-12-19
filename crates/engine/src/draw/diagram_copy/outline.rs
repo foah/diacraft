@@ -460,8 +460,8 @@ fn written_numbers(row: &diacraft_doc::Row) -> Option<(&str, [f64; 6])> {
 }
 
 /// Whether the shown sections of a shape of the box `size` are `rebuilt`, the sections the open of a draw.io figure writes for it: as many sections, the same
-/// types of rows in the same order, each number within [`SHARE_EPS`] as a share of its side, and the fill or the line taken away wherever the figure takes it away. The values are
-/// compared, not the formulas, so that a resize, which works the same formulas out anew, leaves it the figure. A box of no width or height is no figure.
+/// types of rows in the same order, each number within [`SHARE_EPS`] as a share of its side, and the fill and the line taken away where the figure takes them away, or from all of
+/// it, which the style of a cell can say. The values are compared, not the formulas, so that a resize, which works the same formulas out anew, leaves it the figure. A box of no width or height is no figure.
 pub(super) fn is_figure(sections: &[Section], rebuilt: &[std::sync::Arc<diacraft_doc::Section>], size: Size) -> bool {
     if !(size.width.abs() > 1.0e-9 && size.height.abs() > 1.0e-9) || sections.len() != rebuilt.len() {
         return false;
@@ -474,12 +474,13 @@ pub(super) fn is_figure(sections: &[Section], rebuilt: &[std::sync::Arc<diacraft
         let (Some(shown), Some(written)) = (as_shares(kind, shown, size), as_shares(written_kind, written, size)) else { return false };
         kind == written_kind && shown.iter().zip(written).all(|(a, b)| (a - b).abs() <= SHARE_EPS)
     };
-    sections.iter().zip(rebuilt).all(|(shown, built)| {
-        (shown.no_fill || !flag(built, "NoFill"))
-            && (shown.no_line || !flag(built, "NoLine"))
-            && shown.rows.len() == built.rows.len()
-            && shown.rows.iter().zip(&built.rows).all(|(row, written)| same_row(row, written))
-    })
+    let pairs = || sections.iter().zip(rebuilt);
+    let same_fill = pairs().all(|(shown, built)| shown.no_fill == flag(built, "NoFill")) || sections.iter().all(|shown| shown.no_fill);
+    let same_line = pairs().all(|(shown, built)| shown.no_line == flag(built, "NoLine")) || sections.iter().all(|shown| shown.no_line);
+    let same_rows = |shown: &Section, built: &diacraft_doc::Section| {
+        shown.rows.len() == built.rows.len() && shown.rows.iter().zip(&built.rows).all(|(row, written)| same_row(row, written))
+    };
+    same_fill && same_line && pairs().all(|(shown, built)| same_rows(shown, built))
 }
 
 /// Whether `to_px` keeps the axes on the axes (a turn by quarters, a mirror, one scale): only then is the box of a turned ellipse the box of two of its corners.

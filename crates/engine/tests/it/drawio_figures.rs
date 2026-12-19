@@ -241,15 +241,16 @@ fn an_outline_draw_io_draws_itself_with_an_edited_row_is_written_as_its_own_outl
     }
 }
 
-/// An outline made the box in DiaCraft is that box, not the figure: a stand-in's box goes back by its name, a figure's does not.
-#[test]
-fn an_outline_draw_io_draws_itself_made_the_box_is_written_as_the_box() {
-    let (mut s, _dir, _) = opened("own.drawio", &file_of(&lab("a", "shape=cloud;", "", 100.0, 100.0, 120.0, 80.0)));
-    s.edit("outline", |d| {
+/// Makes the outline of the first shape of the page the plain box; `as_older` also takes away the mark of a figure, which an older version did not write.
+fn make_the_box(session: &mut Session, as_older: bool) {
+    let edited = session.edit("outline", |d| {
         let part = Arc::make_mut(d.pages.get_mut(0).expect("a page"));
         let shape = Arc::make_mut(part.shapes.get_mut(0).expect("a shape"));
         let sheet = Arc::make_mut(&mut shape.sheet);
         sheet.sections.retain(|s| s.name.as_str() != "Geometry");
+        for section in sheet.sections.iter_mut().filter(|s| as_older && s.name.as_str() == "User") {
+            Arc::make_mut(section).rows.retain(|row| row.name.as_deref() != Some(diacraft_mxfile::library::FIGURE_ROW));
+        }
         let mut section = Section::new("Geometry", Some(0));
         let corners =
             [("MoveTo", "0", "0"), ("LineTo", "Width", "0"), ("LineTo", "Width", "Height"), ("LineTo", "0", "Height"), ("LineTo", "0", "0")];
@@ -261,13 +262,61 @@ fn an_outline_draw_io_draws_itself_made_the_box_is_written_as_the_box() {
         }
         sheet.sections.push(Arc::new(section));
         Ok(())
-    })
-    .unwrap();
+    });
+    edited.unwrap();
+}
+
+/// An outline made the box in DiaCraft is that box, not the figure: a stand-in's box goes back by its name, a figure's does not.
+#[test]
+fn an_outline_draw_io_draws_itself_made_the_box_is_written_as_the_box() {
+    let (mut s, _dir, _) = opened("own.drawio", &file_of(&lab("a", "shape=cloud;", "", 100.0, 100.0, 120.0, 80.0)));
+    make_the_box(&mut s, false);
     let doc = s.document().unwrap();
-    let xml = saved(doc);
-    let written = style_of(&xml, &cell_of(doc));
+    let written = style_of(&saved(doc), &cell_of(doc));
     assert!(!written.contains("shape=cloud"), "{written}");
     assert!(written.contains("rounded=0"), "the box: {written}");
+}
+
+/// A drawing an older version made holds these shapes as boxes that keep their names. Such a box is still a stand-in: the save writes the name, so that draw.io draws the shape.
+#[test]
+fn a_box_that_an_older_version_kept_for_an_outline_is_saved_by_its_name() {
+    for name in ["cloud", "singleArrow", "doubleArrow", "curlyBracket", "module", "folder", "cube", "umlFrame", "callout", "umlLifeline"] {
+        let (mut s, _dir, _) = opened("own.drawio", &file_of(&lab("a", &format!("shape={name};html=1;"), "", 100.0, 100.0, 120.0, 80.0)));
+        make_the_box(&mut s, true);
+        let doc = s.document().unwrap();
+        let (xml, cell) = (saved(doc), cell_of(doc));
+        assert_eq!(key_of(&xml, &cell, "shape").as_deref(), Some(name), "{}", style_of(&xml, &cell));
+    }
+}
+
+/// Sets each of `cells` of the first shape to 1 and gives the style its save writes.
+fn style_with_flags(style: &str, cells: &[&str]) -> String {
+    let (mut s, _dir, _) = opened("own.drawio", &file_of(&lab("a", style, "", 100.0, 100.0, 120.0, 80.0)));
+    let (id, page) = first_shape(&s);
+    for cell in cells {
+        run(&mut s, "sheet.set_cell", json!({"id": id, "page": page, "cell": cell, "formula": "1"}));
+    }
+    let doc = s.document().unwrap();
+    style_of(&saved(doc), &cell_of(doc))
+}
+
+/// A line or a fill taken from one part alone has no key in draw.io's style, so the shape is written as its own outline; taken from every part, it is the style's `none`.
+#[test]
+fn a_part_of_a_figure_without_its_line_or_its_fill_is_not_drawn_again_after_a_save() {
+    for (style, cell) in [
+        ("shape=cube;", "Geometry2.NoLine"),
+        ("shape=folder;folderSymbol=triangle;", "Geometry2.NoLine"),
+        ("shape=umlFrame;", "Geometry1.NoLine"),
+        ("shape=umlLifeline;", "Geometry2.NoLine"),
+        ("shape=umlLifeline;lifelineMirror=1;", "Geometry2.NoFill"),
+    ] {
+        let written = style_with_flags(style, &[cell]);
+        assert!(written.contains("shape=stencil("), "{style} {cell}: {written}");
+    }
+    let written = style_with_flags("shape=cube;", &["Geometry1.NoLine", "Geometry2.NoLine"]);
+    assert!(written.contains("shape=cube;") && written.contains("strokeColor=none"), "{written}");
+    let written = style_with_flags("shape=cube;", &["Geometry1.NoFill"]);
+    assert!(written.contains("shape=cube;") && written.contains("fillColor=none"), "the edges have no fill to take: {written}");
 }
 
 /// A connector that stops on the painted outline of a cloud, on the ellipse of an older one, on the body of a callout or on the stem of a lifeline stops there again after a save and a reopen: the save says
@@ -384,6 +433,41 @@ fn a_hidden_shape_keeps_its_name_and_the_place_of_its_label_through_a_save() {
             assert_eq!(key_of(&xml, &id, side).as_deref(), Some("2"), "{style}: {side}: {}", style_of(&xml, &id));
         }
         assert_eq!(blocks_of(&reopen(&xml)), blocks_of(&doc), "{style}");
+    }
+}
+
+/// A figure whose outline is hidden and whose label is not is still written by its name, so the place draw.io gives the label is not written as margins.
+#[test]
+fn a_label_stays_in_its_part_when_the_outline_alone_is_hidden() {
+    for style in BOUNDED {
+        let (mut s, _dir, _) = opened("own.drawio", &file_of(&lab("a", style, "Label", 100.0, 100.0, 120.0, 80.0)));
+        let (id, page) = first_shape(&s);
+        for section in 1..=own_geometry(&named(s.document().unwrap())[0]).len() {
+            run(&mut s, "sheet.set_cell", json!({"id": id, "page": page, "cell": format!("Geometry{section}.NoShow"), "formula": "1"}));
+        }
+        let doc = s.document().unwrap();
+        let (xml, cell) = (saved(doc), cell_of(doc));
+        assert!(!style_of(&xml, &cell).contains("stencil("), "{style}: {}", style_of(&xml, &cell));
+        assert_eq!(margins_written(&xml, &named(doc)[0]), vec![Some("2".to_owned()); 4], "{style}: {}", style_of(&xml, &cell));
+    }
+}
+
+/// A label moved out of its part is written with margins that may be negative; the next saves write the same ones, so that it stays where it was moved.
+#[test]
+fn a_label_moved_out_of_its_part_stays_there_through_saves_and_reopens() {
+    for style in [BOUNDED[0], BOUNDED[5], BOUNDED[8], BOUNDED[10], BOUNDED[12]] {
+        let (mut s, _dir, _) = opened("own.drawio", &file_of(&lab("a", style, "Label", 100.0, 100.0, 120.0, 80.0)));
+        let (id, page) = first_shape(&s);
+        for (cell, formula) in [("TxtPinX", "Width*0.5"), ("TxtPinY", "Height*0.5"), ("TxtWidth", "Width*0.9"), ("TxtHeight", "Height*0.9")] {
+            run(&mut s, "sheet.set_cell", json!({"id": id, "page": page, "cell": cell, "formula": formula}));
+        }
+        let mut doc = s.document().unwrap().clone();
+        let first = margins_written(&saved(&doc), &named(&doc)[0]);
+        assert!(first.iter().flatten().any(|margin| margin.starts_with('-')), "{style}: past its part: {first:?}");
+        for round in 2..=3 {
+            doc = reopen(&saved(&doc));
+            assert_eq!(margins_written(&saved(&doc), &named(&doc)[0]), first, "{style}: save {round}");
+        }
     }
 }
 
